@@ -23,7 +23,8 @@
       closeObjContextMenu();
     }
 
-    window.addEventListener('resize', () => closeAllMenus());
+    drawerGallery.inert = true;
+    drawerLayers.inert = true;
 
     function enableMenuArrowKeys(menu) {
       menu.addEventListener('keydown', e => {
@@ -45,6 +46,8 @@
     function closeDrawers() {
       drawerGallery.classList.remove('open');
       drawerLayers.classList.remove('open');
+      drawerGallery.inert = true;
+      drawerLayers.inert = true;
       scrim.classList.remove('open');
       noteBottomSheet.classList.remove('open');
       document.getElementById('btn-gallery')?.setAttribute('aria-expanded', 'false');
@@ -58,6 +61,7 @@
       e.currentTarget.setAttribute('aria-expanded', String(!wasOpen));
       if (!wasOpen) {
         renderNotesListUI();
+        drawerGallery.inert = false;
         drawerGallery.classList.add('open');
         scrim.classList.add('open');
       }
@@ -70,6 +74,7 @@
       e.currentTarget.setAttribute('aria-expanded', String(!wasOpen));
       if (!wasOpen) {
         renderLayersUI();
+        drawerLayers.inert = false;
         drawerLayers.classList.add('open');
         scrim.classList.add('open');
       }
@@ -98,6 +103,10 @@
     document.addEventListener('click', closeAllMenus);
 
     const sideDock = document.querySelector('.side-dock');
+    document.getElementById('btn-dock-toggle')?.addEventListener('click', e => {
+      e.stopPropagation();
+      sideDock.classList.toggle('mobile-hidden');
+    });
     if (window.innerWidth <= 840) sideDock.classList.add('mobile-hidden');
     window.addEventListener('resize', () => {
       if (window.innerWidth <= 840) sideDock.classList.add('mobile-hidden');
@@ -143,8 +152,9 @@
       document.querySelectorAll('#laser-mode-bar [data-laser-mode]').forEach(b => {
         b.classList.toggle('selected', b.dataset.laserMode === state.laserMode);
       });
+      const fontKey = f => String(f || '').replace(/["']/g, '').toLowerCase();
       document.querySelectorAll('#text-font-bar [data-text-font]').forEach(b => {
-        b.classList.toggle('selected', b.dataset.textFont === activeFont);
+        b.classList.toggle('selected', fontKey(b.dataset.textFont) === fontKey(activeFont));
       });
       if (typeof syncSizeSliderMode === 'function') syncSizeSliderMode();
     }
@@ -191,6 +201,7 @@
         state.textFont = btn.dataset.textFont;
         const note = getActiveNote();
         if (note && selectedObjectIds.size > 0) {
+          pushUndoSnapshot();
           (note.textBoxes || []).forEach(tb => {
             if (selectedObjectIds.has(tb.id)) {
               tb.font = state.textFont;
@@ -259,6 +270,7 @@
       }
     }
 
+    let sizeEditSnapDone = false;
     createSlider(sliderSize, {
       format: v => v + 'px',
       valueEl: document.getElementById('size-label'),
@@ -266,6 +278,10 @@
       holdEl: colSize,
       onInput: val => {
         const selShapes = getSelectedShapes();
+        if ((state.tool === 'text' || selShapes.length > 0) && selectedObjectIds.size > 0 && !sizeEditSnapDone) {
+          pushUndoSnapshot();
+          sizeEditSnapDone = true;
+        }
         if (state.tool === 'text') {
           state.textSize = val;
           const note = getActiveNote();
@@ -280,8 +296,9 @@
             (note.shapes || []).forEach(sh => {
               if (selectedObjectIds.has(sh.id)) {
                 sh.fontSize = val;
-                const el = notesLayer.querySelector(`.vector-shape-box[data-id="${sh.id}"] .shape-box-text`);
-                if (el) el.style.fontSize = val + 'px';
+                const box = notesLayer.querySelector(`.vector-shape-box[data-id="${sh.id}"]`);
+                const el = box?.querySelector('.shape-box-text');
+                if (el) fitShapeText(sh, box, el);
               }
             });
           }
@@ -296,7 +313,7 @@
           state.size = val;
         }
       },
-      onCommit: () => saveStorage()
+      onCommit: () => { sizeEditSnapDone = false; saveStorage(); }
     });
 
     const sliderOpacity = document.getElementById('slider-opacity');

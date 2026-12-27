@@ -7,11 +7,19 @@
       });
     }
 
+    function uniqueLayerName(note, base) {
+      let name = base;
+      let n = 2;
+      while (note.layers.some(l => l.name === name)) { name = `${base} ${n}`; n++; }
+      return name;
+    }
+
     function moveLayer(layerId, delta) {
       const note = getActiveNote();
       const idx = note.layers.findIndex(l => l.id === layerId);
       const target = idx + delta;
       if (idx < 0 || target < 0 || target >= note.layers.length) return;
+      pushUndoSnapshot();
       const [item] = note.layers.splice(idx, 1);
       note.layers.splice(target, 0, item);
       syncLayerDomOrder();
@@ -25,6 +33,7 @@
         showToast('At least one layer must stay visible');
         return;
       }
+      pushUndoSnapshot();
       l.visible = !l.visible;
       const c = document.getElementById(l.id);
       if (c) c.style.display = l.visible ? 'block' : 'none';
@@ -34,9 +43,10 @@
 
     function duplicateLayer(l) {
       const note = getActiveNote();
+      pushUndoSnapshot();
       const idx = note.layers.findIndex(x => x.id === l.id);
       const src = document.getElementById(l.id);
-      const copy = createLayerObj(l.name + ' copy');
+      const copy = createLayerObj(uniqueLayerName(note, (l.name || 'Layer') + ' copy'));
       copy.opacity = l.opacity;
       copy.visible = l.visible;
       note.layers.splice(idx + 1, 0, copy);
@@ -56,6 +66,7 @@
         const finishDelete = () => {
           if (done) return;
           done = true;
+          pushUndoSnapshot();
           note.layers = note.layers.filter(item => item.id !== l.id);
           if (note.activeLayerId === l.id) note.activeLayerId = note.layers[note.layers.length - 1].id;
           loadActiveNote();
@@ -78,7 +89,9 @@
         const card = document.createElement('div');
         card.className = 'layer-card' + (l.id === note.activeLayerId ? ' active' : '') + (l.id === justAddedLayerId ? ' entering' : '') + (l.visible ? '' : ' is-hidden');
         card.dataset.layerId = l.id;
-        card.tabIndex = -1;
+        card.tabIndex = 0;
+        card.setAttribute('role', 'button');
+        card.setAttribute('aria-label', 'Layer ' + (l.name || ''));
 
         const thumb = document.createElement('canvas');
         thumb.className = 'layer-thumb-big';
@@ -88,7 +101,9 @@
         if (srcCanvas) {
           const tctx = thumb.getContext('2d');
           tctx.clearRect(0, 0, thumb.width, thumb.height);
-          tctx.drawImage(srcCanvas, 0, 0, thumb.width, thumb.height);
+          const s = Math.min(thumb.width / Math.max(1, srcCanvas.width), thumb.height / Math.max(1, srcCanvas.height));
+          const dw = srcCanvas.width * s, dh = srcCanvas.height * s;
+          tctx.drawImage(srcCanvas, (thumb.width - dw) / 2, (thumb.height - dh) / 2, dw, dh);
         }
 
         const row = document.createElement('div');
@@ -119,6 +134,18 @@
           renderLayersUI();
         });
 
+        card.addEventListener('keydown', ev => {
+          if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            card.click();
+          }
+        });
+
+        label.addEventListener('dblclick', ev => {
+          ev.stopPropagation();
+          if (typeof openLayerRenameDialog === 'function') openLayerRenameDialog(l);
+        });
+
         card.addEventListener('contextmenu', ev => {
           ev.preventDefault();
           ev.stopPropagation();
@@ -130,7 +157,19 @@
           ev.stopPropagation();
           ev.preventDefault();
           el.setPointerCapture(ev.pointerId);
+          pushUndoSnapshot();
           card.classList.add('dragging');
+          const startOrder = note.layers.map(x => x.id);
+          let cancelled = false;
+          const onKey = kev => {
+            if (kev.key !== 'Escape') return;
+            cancelled = true;
+            const order = new Map(startOrder.map((id, i) => [id, i]));
+            note.layers.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+            syncLayerDomOrder();
+            onUp();
+          };
+          document.addEventListener('keydown', onKey, true);
           let lastY = ev.clientY;
           let offsetY = 0;
 
@@ -168,10 +207,11 @@
             el.removeEventListener('pointermove', onMove);
             el.removeEventListener('pointerup', onUp);
             el.removeEventListener('pointercancel', onUp);
+            document.removeEventListener('keydown', onKey, true);
             card.classList.remove('dragging');
             card.style.transform = '';
             renderLayersUI();
-            saveStorage();
+            if (!cancelled) saveStorage();
           };
 
           el.addEventListener('pointermove', onMove);
@@ -196,7 +236,7 @@
       opSlider.value = opPct;
       if (opSlider._sliderApi) opSlider._sliderApi.sync();
       else {
-        opSlider.style.setProperty('--pct', ((opPct - 10) / 90 * 100) + '%');
+        opSlider.style.setProperty('--pct', opPct + '%');
         document.getElementById('layer-opacity-val').textContent = opPct + '%';
       }
       const activeIdx = note.layers.findIndex(x => x.id === note.activeLayerId);
@@ -263,7 +303,8 @@
       const l = note.layers.find(x => x.id === layerCtxMenu.dataset.boundLayerId);
       closeLayerMenu();
       if (!l) return;
-      if (btn.dataset.action === 'forward') moveLayer(l.id, 1);
+      if (btn.dataset.action === 'rename') { if (typeof openLayerRenameDialog === 'function') openLayerRenameDialog(l); }
+      else if (btn.dataset.action === 'forward') moveLayer(l.id, 1);
       else if (btn.dataset.action === 'backward') moveLayer(l.id, -1);
       else if (btn.dataset.action === 'visibility') toggleLayerVisibility(l);
       else if (btn.dataset.action === 'duplicate') duplicateLayer(l);

@@ -20,6 +20,35 @@
     const activePointers = new Map();
     let pinchStart = null;
     let spaceHeld = false;
+    let strokeSnapPushed = false;
+
+    function isDrawTool(t) {
+      return ['pen', 'marker', 'pencil', 'eraser', 'line', 'arrow', 'rect', 'circle', 'triangle', 'laser'].includes(t || state.tool);
+    }
+    function clampToCanvas(pt) {
+      const note = getActiveNote();
+      if (note && note.infinite) return pt;
+      return {
+        x: Math.min(CANVAS_W, Math.max(0, pt.x)),
+        y: Math.min(CANVAS_H, Math.max(0, pt.y))
+      };
+    }
+    function drawPendingPreview(pt, pressure) {
+      clearSnapGuides();
+      previewCtx.save();
+      getBrushConfig(previewCtx, pressure, state.tool, state.color, state.size, state.opacity);
+      previewCtx.beginPath();
+      previewCtx.arc(pt.x, pt.y, Math.max(1, previewCtx.lineWidth / 2), 0, Math.PI * 2);
+      if (state.tool === 'eraser') {
+        previewCtx.globalCompositeOperation = 'source-over';
+        previewCtx.globalAlpha = 0.45;
+        previewCtx.fillStyle = '#000000';
+      } else {
+        previewCtx.fillStyle = state.color;
+      }
+      previewCtx.fill();
+      previewCtx.restore();
+    }
 
     window.addEventListener('keydown', e => {
       if (e.code !== 'Space' || e.repeat) return;
@@ -146,6 +175,7 @@
       return false;
     }
 
+    const dataUrlImageCache = new WeakMap();
     function redrawLayerFromObjects(layer) {
       const canvas = document.getElementById(layer.id);
       if (!canvas) return;
@@ -153,10 +183,25 @@
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       const note = getActiveNote();
+      const objs = layer.objects || [];
+      if (!objs.length && layer.dataUrl) {
+        let img = dataUrlImageCache.get(layer);
+        if (!img || img._src !== layer.dataUrl) {
+          img = new Image();
+          img._src = layer.dataUrl;
+          dataUrlImageCache.set(layer, img);
+          img.onload = () => redrawLayerFromObjects(layer);
+          img.src = layer.dataUrl;
+        }
+        if (img.complete && img.naturalWidth) {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        }
+        return;
+      }
       if (note && note.infinite) {
         ctx.setTransform(state.view.scale, 0, 0, state.view.scale, state.view.x, state.view.y);
       }
-      for (const obj of (layer.objects || [])) {
+      for (const obj of objs) {
         if (obj.points && obj.points.length) {
           renderPointSeries(ctx, obj.points, obj.tool, obj.color, obj.size, obj.opacity);
         }
@@ -213,9 +258,11 @@
 
     function addDroppedImageFile(file, dropPt, offsetIndex = 0) {
       const reader = new FileReader();
+      reader.onerror = () => showToast('Could not read image', true);
       reader.onload = () => {
         const dataUrl = reader.result;
         const img = new Image();
+        img.onerror = () => showToast('Could not read image', true);
         img.onload = () => {
           const maxDim = 440;
           let nw = img.naturalWidth || 240;
@@ -224,20 +271,38 @@
           const w = Math.max(48, Math.round(nw * scale));
           const h = Math.max(48, Math.round(nh * scale));
           const note = getActiveNote();
+          if (!note) return;
           if (!note.images) note.images = [];
+          let storedSrc = dataUrl;
+          const isSvg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name || '');
+          if (!isSvg && Math.max(nw, nh) > 880) {
+            const s = 880 / Math.max(nw, nh);
+            const c = document.createElement('canvas');
+            c.width = Math.round(nw * s); c.height = Math.round(nh * s);
+            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+            storedSrc = c.toDataURL(file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png', 0.92);
+          }
+          pushUndoSnapshot();
+          let ix = dropPt.x - w / 2 + offsetIndex * 24;
+          let iy = dropPt.y - h / 2 + offsetIndex * 24;
+          if (!note.infinite) {
+            ix = Math.min(CANVAS_W - 32, Math.max(-w + 32, ix));
+            iy = Math.min(CANVAS_H - 32, Math.max(-h + 32, iy));
+          }
           const im = {
             id: 'img_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
-            x: dropPt.x - w / 2 + offsetIndex * 24,
-            y: dropPt.y - h / 2 + offsetIndex * 24,
+            x: ix,
+            y: iy,
             w,
             h,
-            src: dataUrl
+            src: storedSrc
           };
           note.images.push(im);
           selectInteractiveObject(im.id, 'image');
           renderInteractiveObjects();
           updateMinimap();
           saveStorage();
+          showToast('Added image');
         };
         img.src = dataUrl;
       };
@@ -272,12 +337,14 @@
       );
       if (!files.length) return;
       files.forEach((f, idx) => addDroppedImageFile(f, dropPt, idx));
-      showToast(files.length > 1 ? `Added ${files.length} images` : 'Added image');
     });
 
     stage.addEventListener('pointerdown', e => {
       if (e.button === 2) return;
-      if (e.target.closest('.side-dock, .tool-dock, .zoom-chip, .zoom-popover, .note-box, .vector-shape-box, .text-format-bar')) return;
+      if (e.target.closest('.side-dock, .tool-dock, .zoom-chip, .zoom-popover, .text-format-bar')) return;
+      const overObject = e.target.closest('.note-box, .vector-shape-box, .image-box');
+      if (overObject && !isDrawTool() && state.tool !== 'text') return;
+      if (overObject && state.tool === 'text' && e.target.closest('.note-box-content')) return;
       refreshStageRect();
       closeObjContextMenu();
       closeRadialMenu();
@@ -301,10 +368,11 @@
       activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       if (activePointers.size >= 2) {
-        if (drawing && !pendingStroke && performance.now() - strokeStartedAt < 180) {
+        if (drawing && strokeSnapPushed && !pendingStroke) {
           undo();
-          state.redoStack = [];
+          state.redoStack.length = 0;
           updateUndoButtons();
+          strokeSnapPushed = false;
         }
         wasPinching = true;
         drawing = false;
@@ -345,18 +413,9 @@
           fontSize: state.textSize,
           color: state.color
         };
+        pushUndoSnapshot();
         note.textBoxes.push(tb);
         selectInteractiveObject(tb.id, 'text');
-        if (window.innerWidth <= 840) {
-          const rect = stage.getBoundingClientRect();
-          const targetScale = Math.max(state.view.scale, 1.15);
-          state.view.scale = targetScale;
-          state.view.x = rect.width * 0.5 - (tb.x + 110) * targetScale;
-          state.view.y = rect.height * 0.34 - (tb.y + 24) * targetScale;
-          viewport.classList.add('animating');
-          applyViewport();
-          setTimeout(() => viewport.classList.remove('animating'), 260);
-        }
         renderInteractiveObjects();
         e.preventDefault();
         const lastContent = notesLayer.querySelector(`.note-box[data-id="${tb.id}"] .note-box-content`);
@@ -383,11 +442,12 @@
 
       const layer = getActiveLayer();
       if (!layer.visible) {
-        showToast('Active layer is hidden');
+        showToast('Active layer is hidden: unhide it in Layers');
         return;
       }
 
       drawing = true;
+      strokeSnapPushed = false;
       strokeStartedAt = performance.now();
       stage.setPointerCapture(e.pointerId);
 
@@ -414,13 +474,16 @@
         drawIdx = 2;
         pendingStroke = { layerId: layer.id, pt, pressure: e.pressure, screenX: e.clientX, screenY: e.clientY };
         points = [{ x: pt.x, y: pt.y, p: e.pressure }];
+        drawPendingPreview(pt, e.pressure);
       }
     });
 
     const brushCursor = document.getElementById('brush-cursor');
     function updateBrushCursor(e) {
       const brushTools = ['pen', 'marker', 'pencil', 'eraser'];
-      if (!brushTools.includes(state.tool) || e.pointerType === 'touch' || e.target.closest('.side-dock, .tool-dock, .zoom-chip, .zoom-popover, .note-box, .vector-shape-box, .text-format-bar')) {
+      const overUI = e.target.closest('.side-dock, .tool-dock, .zoom-chip, .zoom-popover, .text-format-bar');
+      const overObjectBlocked = e.target.closest('.note-box, .vector-shape-box, .image-box') && !brushTools.includes(state.tool);
+      if (!brushTools.includes(state.tool) || e.pointerType === 'touch' || overUI || overObjectBlocked) {
         brushCursor.style.display = 'none';
         stage.classList.remove('brush-active');
         return;
@@ -448,7 +511,7 @@
         const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
         const midX = (pts[0].x + pts[1].x) / 2;
         const midY = (pts[0].y + pts[1].y) / 2;
-        const nextScale = Math.min(4, Math.max(0.25, pinchStart.scale * (dist / pinchStart.dist)));
+        const nextScale = Math.min(4, Math.max(0.1, pinchStart.scale * (dist / pinchStart.dist)));
         const rect = stage.getBoundingClientRect();
         const ox = pinchStart.midX - rect.left;
         const oy = pinchStart.midY - rect.top;
@@ -526,11 +589,13 @@
           const last = activeLaserHold.pts[activeLaserHold.pts.length - 1];
           if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 3) {
             activeLaserHold.pts.push({ x: pt.x, y: pt.y });
+            if (activeLaserHold.pts.length > 2000) activeLaserHold.pts.splice(0, activeLaserHold.pts.length - 2000);
           }
         } else {
           const last = laserPoints[laserPoints.length - 1];
           if (!last || last.break || Math.hypot(pt.x - last.x, pt.y - last.y) >= 3) {
             laserPoints.push({ x: pt.x, y: pt.y, t: performance.now(), break: false });
+            if (laserPoints.length > 2000) laserPoints.splice(0, laserPoints.length - 2000);
           }
         }
         if (!laserAnimId) laserAnimId = requestAnimationFrame(renderLaserTrail);
@@ -561,14 +626,16 @@
       if (pendingStroke) {
         const distMoved = Math.hypot(e.clientX - pendingStroke.screenX, e.clientY - pendingStroke.screenY);
         if (distMoved < 4) return;
+        clearSnapGuides();
         pushUndoSnapshot();
+        strokeSnapPushed = true;
         commitPendingDot(pendingStroke);
         pendingStroke = null;
       }
 
       const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
       for (const ce of evs) {
-        const cpt = screenToCanvas(ce.clientX, ce.clientY);
+        const cpt = clampToCanvas(screenToCanvas(ce.clientX, ce.clientY));
         const last = points[points.length - 1];
         if (!last || Math.hypot(cpt.x - last.x, cpt.y - last.y) >= 1.2) {
           points.push({ x: cpt.x, y: cpt.y, p: ce.pressure });
@@ -594,6 +661,7 @@
       drawing = false;
 
       if (pendingStroke) {
+        clearSnapGuides();
         pushUndoSnapshot();
         commitPendingDot(pendingStroke);
         const layer = getActiveLayer();
@@ -607,6 +675,7 @@
           points: [{ x: pendingStroke.pt.x, y: pendingStroke.pt.y, p: pendingStroke.pressure }]
         });
         pendingStroke = null;
+        strokeSnapPushed = false;
         updateMinimap();
         saveStorage();
         return;
@@ -629,8 +698,13 @@
         return;
       }
       if (state.tool === 'line' || state.tool === 'arrow' || state.tool === 'rect' || state.tool === 'circle' || state.tool === 'triangle') {
-        const pt = screenToCanvas(e.clientX, e.clientY);
+        const pt = clampToCanvas(screenToCanvas(e.clientX, e.clientY));
         clearSnapGuides();
+        if (shapeStart && Math.hypot(pt.x - shapeStart.x, pt.y - shapeStart.y) < 8 / state.view.scale) {
+          shapeStart = null;
+          points = [];
+          return;
+        }
         const note = getActiveNote();
         let endPt = pt;
         let endBinding = null;
@@ -663,9 +737,10 @@
           font: '"Google Sans Flex", sans-serif',
           fontSize: 16
         };
-        if (state.tool === 'arrow') {
+        if (state.tool === 'arrow' || state.tool === 'line') {
           setArrowWorldEndpoints(sh, shapeStart.x, shapeStart.y, endPt.x, endPt.y);
         }
+        pushUndoSnapshot();
         note.shapes.push(sh);
         selectInteractiveObject(sh.id, 'shape');
         renderInteractiveObjects();
@@ -692,10 +767,30 @@
         });
       }
       activeDrawCtx = null;
+      strokeSnapPushed = false;
       points = [];
       updateMinimap();
       saveStorage();
     }
 
+    function cancelActiveStroke(e) {
+      if (e) activePointers.delete(e.pointerId);
+      if (activePointers.size < 2) pinchStart = null;
+      if (activePointers.size === 0) wasPinching = false;
+      if (drawing && strokeSnapPushed && !pendingStroke) undo();
+      drawing = false;
+      pendingStroke = null;
+      strokeSnapPushed = false;
+      shapeStart = null;
+      points = [];
+      panning = false;
+      panStart = null;
+      marqueeSelecting = false;
+      marqueeStart = null;
+      activeDrawCtx = null;
+      if (activeLaserHold) { activeLaserHold.active = false; laserHoldReleasedAt = performance.now(); activeLaserHold = null; }
+      clearSnapGuides();
+    }
+
     stage.addEventListener('pointerup', finishStroke);
-    stage.addEventListener('pointercancel', finishStroke);
+    stage.addEventListener('pointercancel', cancelActiveStroke);

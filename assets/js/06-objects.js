@@ -121,6 +121,14 @@
       });
     }
 
+    function clearBindingsTo(note, deletedIds) {
+      if (!note || !deletedIds) return;
+      (note.shapes || []).forEach(sh => {
+        if (sh.startBinding && deletedIds.has(sh.startBinding.shapeId)) sh.startBinding = null;
+        if (sh.endBinding && deletedIds.has(sh.endBinding.shapeId)) sh.endBinding = null;
+      });
+    }
+
     function syncArrowHandlePositions(box, sh) {
       if (!box || sh.type !== 'arrow') return;
       const ep = getArrowWorldEndpoints(sh);
@@ -128,8 +136,8 @@
       const y1 = ep.y1 - sh.y;
       const x2 = ep.x2 - sh.x;
       const y2 = ep.y2 - sh.y;
-      const mx = (x1 + x2) / 2 + (sh.bendDx || 0);
-      const my = (y1 + y2) / 2 + (sh.bendDy || 0);
+      const mx = (x1 + x2) / 2 + 2 * (sh.bendDx || 0);
+      const my = (y1 + y2) / 2 + 2 * (sh.bendDy || 0);
       const hStart = box.querySelector('.arrow-handle.start');
       const hMid = box.querySelector('.arrow-handle.mid');
       const hEnd = box.querySelector('.arrow-handle.end');
@@ -312,6 +320,11 @@
         textEl.style.marginTop = '0px';
       }
       textEl.style.maxWidth = availW + 'px';
+      const fitKey = [sh.text || '', sh.font || '', availW, availH].join('|');
+      if (sh._fitKey === fitKey && sh.fontSize) {
+        textEl.style.fontSize = sh.fontSize + 'px';
+        return;
+      }
       const hasText = !!(sh.text && sh.text.trim());
       let lo = 8;
       let hi = Math.max(8, Math.min(200, Math.floor(availH)));
@@ -350,6 +363,7 @@
         }
       }
       sh.fontSize = best;
+      sh._fitKey = fitKey;
       textEl.style.fontSize = best + 'px';
     }
 
@@ -358,6 +372,26 @@
       selectedObjectKind = kind;
       selectedObjectIds.clear();
       if (id) selectedObjectIds.add(id);
+      syncSelectionClasses();
+      if (typeof syncToolDockUI === 'function') syncToolDockUI();
+    }
+
+    function toggleSelection(id, kind) {
+      if (selectedObjectIds.has(id)) selectedObjectIds.delete(id);
+      else selectedObjectIds.add(id);
+      if (selectedObjectIds.size) {
+        selectedObjectId = [...selectedObjectIds][0];
+        const first = selectedObjectId;
+        const note = getActiveNote();
+        if (note) {
+          if ((note.shapes || []).some(s => s.id === first)) selectedObjectKind = 'shape';
+          else if ((note.images || []).some(s => s.id === first)) selectedObjectKind = 'image';
+          else selectedObjectKind = 'text';
+        }
+      } else {
+        selectedObjectId = null;
+        selectedObjectKind = null;
+      }
       syncSelectionClasses();
       if (typeof syncToolDockUI === 'function') syncToolDockUI();
     }
@@ -426,33 +460,40 @@
       });
     }
 
-    function collectResizePeers(excludeId) {
+    function collectResizePeers(excludeId, origin) {
       const note = getActiveNote();
       const peers = [];
       if (!note || selectedObjectIds.size <= 1) return peers;
+      const rel = item => origin ? { pox: item.x - origin.x, poy: item.y - origin.y, poox: origin.x, pooy: origin.y } : {};
       (note.shapes || []).forEach(item => {
         if (item.id !== excludeId && selectedObjectIds.has(item.id)) {
           const el = notesLayer.querySelector(`.vector-shape-box[data-id="${item.id}"]`);
-          peers.push({ kind: 'shape', obj: item, ow: item.w, oh: item.h, el, svg: el?.querySelector('.vector-shape-svg') });
+          peers.push({ kind: 'shape', obj: item, ow: item.w, oh: item.h, el, svg: el?.querySelector('.vector-shape-svg'), ...rel(item) });
         }
       });
       (note.images || []).forEach(item => {
         if (item.id !== excludeId && selectedObjectIds.has(item.id)) {
           const el = notesLayer.querySelector(`.image-box[data-id="${item.id}"]`);
-          peers.push({ kind: 'image', obj: item, ow: item.w, oh: item.h, el });
+          peers.push({ kind: 'image', obj: item, ow: item.w, oh: item.h, el, ...rel(item) });
         }
       });
       (note.textBoxes || []).forEach(item => {
         if (item.id !== excludeId && selectedObjectIds.has(item.id)) {
           const el = notesLayer.querySelector(`.note-box[data-id="${item.id}"]`);
-          peers.push({ kind: 'text', obj: item, ow: item.width || 220, ofs: item.fontSize || 18, el });
+          peers.push({ kind: 'text', obj: item, ow: item.width || 220, ofs: item.fontSize || 18, el, ...rel(item) });
         }
       });
       return peers;
     }
 
     function applyResizePeers(peers, sx, sy, textScale, scaleTextFont) {
+      const note = getActiveNote();
       peers.forEach(p => {
+        if (typeof p.pox === 'number') {
+          p.obj.x = Math.max(0, p.poox + p.pox * sx);
+          p.obj.y = Math.max(0, p.pooy + p.poy * sy);
+          if (p.el) setBoxPosition(p.el, p.obj);
+        }
         if (p.kind === 'text') {
           p.obj.width = Math.max(120, p.ow * sx);
           if (p.el) p.el.style.width = p.obj.width + 'px';
@@ -467,6 +508,7 @@
           if (p.kind === 'shape' && p.el) refreshShapeRendering(p.el, p.obj);
         }
       });
+      if (note) updateBoundArrows(note);
     }
 
     function resizedDimensions(start, ev) {
@@ -493,12 +535,19 @@
     }
 
     function applyDragPeers(peers, dx, dy) {
+      const note = getActiveNote();
       peers.forEach(p => {
-        const stepDx = (p.ox + dx) - p.obj.x;
-        const stepDy = (p.oy + dy) - p.obj.y;
-        p.obj.x = p.ox + dx;
-        p.obj.y = p.oy + dy;
-        if (p.obj.type === 'arrow' && typeof p.obj.x1 === 'number') {
+        let nx = p.ox + dx;
+        let ny = p.oy + dy;
+        if (note && !note.infinite) {
+          nx = Math.min(CANVAS_W - 32, Math.max(-p.w + 32, nx));
+          ny = Math.min(CANVAS_H - 32, Math.max(-p.h + 32, ny));
+        }
+        const stepDx = nx - p.obj.x;
+        const stepDy = ny - p.obj.y;
+        p.obj.x = nx;
+        p.obj.y = ny;
+        if ((p.obj.type === 'arrow' || p.obj.type === 'line') && typeof p.obj.x1 === 'number') {
           p.obj.x1 += stepDx;
           p.obj.y1 += stepDy;
           p.obj.x2 += stepDx;
@@ -515,7 +564,10 @@
       el.addEventListener('pointerdown', ev => { dragStart = startDrag(ev); });
       el.addEventListener('pointermove', ev => {
         if (!dragStart) return;
-        if (Math.hypot(ev.clientX - dragStart.px, ev.clientY - dragStart.py) > 5) dragStart.moved = true;
+        if (Math.hypot(ev.clientX - dragStart.px, ev.clientY - dragStart.py) > 5) {
+          if (!dragStart.moved && !dragStart.snapped) { pushUndoSnapshot(); dragStart.snapped = true; }
+          dragStart.moved = true;
+        }
         const rawDx = (ev.clientX - dragStart.px) / state.view.scale;
         const rawDy = (ev.clientY - dragStart.py) / state.view.scale;
         const { dx, dy } = computeAndDrawSnap(dragStart.peers, rawDx, rawDy, ev.altKey);
@@ -559,20 +611,40 @@
         const textEl = document.createElement('div');
         textEl.className = 'shape-box-text';
         textEl.contentEditable = 'true';
+        textEl.setAttribute('role', 'textbox');
+        textEl.setAttribute('aria-label', 'Shape text');
+        textEl.setAttribute('aria-multiline', 'true');
         textEl.setAttribute('data-placeholder', 'Type...');
         textEl.style.fontFamily = sh.font || '"Google Sans Flex", sans-serif';
         textEl.style.fontSize = (sh.fontSize || 16) + 'px';
         textEl.style.color = sh.textColor || sh.color || (isLight ? '#000000' : '#FFFFFF');
         textEl.textContent = sh.text || '';
+        let shapePreText = sh.text || '';
+        let shapeEditSnapped = false;
 
         textEl.addEventListener('pointerdown', ev => {
+          if (ev.shiftKey) { ev.stopPropagation(); toggleSelection(sh.id, 'shape'); return; }
+          if (typeof isDrawTool === 'function' && isDrawTool() && state.tool !== 'text') return;
+          if (!box.classList.contains('editing-text')) {
+            ev.preventDefault();
+            return;
+          }
           ev.stopPropagation();
           selectInteractiveObject(sh.id, 'shape');
         });
+        textEl.addEventListener('focus', () => { shapePreText = sh.text || ''; shapeEditSnapped = false; });
         textEl.addEventListener('input', () => {
-          sh.text = textEl.textContent;
+          const newText = (textEl.innerText ?? textEl.textContent ?? '').replace(/\r\n/g, '\n');
+          if (!shapeEditSnapped) {
+            const cur = sh.text;
+            sh.text = shapePreText;
+            pushUndoSnapshot();
+            sh.text = cur;
+            shapeEditSnapped = true;
+          }
+          sh.text = newText;
           fitShapeText(sh, box, textEl);
-          saveStorage();
+          queueSave();
         });
         textEl.addEventListener('blur', () => {
           box.classList.remove('editing-text');
@@ -588,6 +660,8 @@
 
         const del = makeDeleteButton('Delete Shape', () => {
           openConfirmDialog('Delete Shape?', 'Remove this shape from the canvas?', () => {
+            pushUndoSnapshot();
+            clearBindingsTo(note, new Set([sh.id]));
             note.shapes = note.shapes.filter(item => item.id !== sh.id);
             if (selectedObjectId === sh.id) selectInteractiveObject(null, null);
             renderInteractiveObjects();
@@ -602,7 +676,8 @@
           ev.stopPropagation();
           ev.preventDefault();
           if (!selectedObjectIds.has(sh.id)) selectInteractiveObject(sh.id, 'shape');
-          const peers = collectResizePeers(sh.id);
+          pushUndoSnapshot();
+          const peers = collectResizePeers(sh.id, { x: sh.x, y: sh.y });
           resizeStart = { px: ev.clientX, py: ev.clientY, w: sh.w, h: sh.h, ratio: sh.w / Math.max(1, sh.h), peers };
           resizeHandle.setPointerCapture(ev.pointerId);
         });
@@ -627,18 +702,15 @@
 
         bindObjectDrag(box, ev => {
           if (ev.button === 2 || ev.target.closest('.note-box-del, .note-box-resize')) return null;
+          if (typeof isDrawTool === 'function' && isDrawTool()) return null;
           if (ev.target === textEl && box.classList.contains('editing-text')) return null;
           ev.stopPropagation();
+          if (ev.shiftKey) { toggleSelection(sh.id, 'shape'); return null; }
           if (!selectedObjectIds.has(sh.id)) selectInteractiveObject(sh.id, 'shape');
           const dragStart = { px: ev.clientX, py: ev.clientY, peers: collectDragPeers(note, sh, box, 'shape', false) };
           box.setPointerCapture(ev.pointerId);
           return dragStart;
-        }, () => updateBoundArrows(note), () => {
-          if (!sh.text) {
-            box.classList.add('editing-text');
-            textEl.focus();
-          }
-        });
+        }, () => updateBoundArrows(note), null);
 
         box.appendChild(svg);
         box.appendChild(textEl);
@@ -656,17 +728,19 @@
           hEnd.title = 'Drag end point (snaps to shape anchors)';
 
           let midDrag = null;
+          box.title = 'Drag endpoint or curve handles to reshape this arrow';
           hMid.addEventListener('pointerdown', ev => {
             ev.stopPropagation();
             ev.preventDefault();
+            pushUndoSnapshot();
             selectInteractiveObject(sh.id, 'shape');
             midDrag = { px: ev.clientX, py: ev.clientY, bdx: sh.bendDx || 0, bdy: sh.bendDy || 0 };
             hMid.setPointerCapture(ev.pointerId);
           });
           hMid.addEventListener('pointermove', ev => {
             if (!midDrag) return;
-            sh.bendDx = midDrag.bdx + (ev.clientX - midDrag.px) / state.view.scale;
-            sh.bendDy = midDrag.bdy + (ev.clientY - midDrag.py) / state.view.scale;
+            sh.bendDx = midDrag.bdx + (ev.clientX - midDrag.px) / (2 * state.view.scale);
+            sh.bendDy = midDrag.bdy + (ev.clientY - midDrag.py) / (2 * state.view.scale);
             refreshShapeRendering(box, sh);
           });
           hMid.addEventListener('pointerup', () => {
@@ -686,6 +760,7 @@
             handleEl.addEventListener('pointerdown', ev => {
               ev.stopPropagation();
               ev.preventDefault();
+              pushUndoSnapshot();
               refreshStageRect();
               selectInteractiveObject(sh.id, 'shape');
               const ep = getArrowWorldEndpoints(sh);
@@ -749,25 +824,47 @@
         const content = document.createElement('div');
         content.className = 'note-box-content';
         content.contentEditable = 'true';
+        content.setAttribute('role', 'textbox');
+        content.setAttribute('aria-label', 'Text note');
+        content.setAttribute('aria-multiline', 'true');
         content.setAttribute('data-placeholder', 'Type note...');
         content.textContent = tb.text === 'Note...' ? '' : (tb.text || '');
+        let tbPreText = tb.text || '';
+        let tbEditSnapped = false;
         content.addEventListener('pointerdown', ev => {
+          if (ev.shiftKey) { ev.stopPropagation(); toggleSelection(tb.id, 'text'); return; }
+          if (typeof isDrawTool === 'function' && isDrawTool()) return;
           ev.stopPropagation();
           selectInteractiveObject(tb.id, 'text');
         });
         content.addEventListener('input', () => {
-          tb.text = content.textContent;
-          saveStorage();
+          const newText = (content.innerText ?? content.textContent ?? '').replace(/\r\n/g, '\n');
+          if (!tbEditSnapped) {
+            const cur = tb.text;
+            tb.text = tbPreText;
+            pushUndoSnapshot();
+            tb.text = cur;
+            tbEditSnapped = true;
+          }
+          tb.text = newText;
+          queueSave();
         });
-        content.addEventListener('focus', () => selectInteractiveObject(tb.id, 'text'));
+        content.addEventListener('focus', () => {
+          tbPreText = tb.text || '';
+          tbEditSnapped = false;
+          selectInteractiveObject(tb.id, 'text');
+        });
 
         box.addEventListener('pointerdown', ev => {
           if (ev.button === 2 || ev.target.closest('.note-box-del, .note-box-resize, .note-box-move')) return;
+          if (typeof isDrawTool === 'function' && isDrawTool()) return;
           ev.stopPropagation();
+          if (ev.shiftKey) { toggleSelection(tb.id, 'text'); return; }
           if (!selectedObjectIds.has(tb.id)) selectInteractiveObject(tb.id, 'text');
         });
         box.addEventListener('click', ev => {
           if (ev.button === 2 || ev.target.closest('.note-box-del, .note-box-resize, .note-box-move')) return;
+          if (typeof isDrawTool === 'function' && isDrawTool()) return;
           ev.stopPropagation();
           if (!selectedObjectIds.has(tb.id)) selectInteractiveObject(tb.id, 'text');
           if (document.activeElement !== content) content.focus();
@@ -777,6 +874,7 @@
 
         const del = makeDeleteButton('Delete Text Note', () => {
           openConfirmDialog('Delete Text Box?', 'Remove this text box from the canvas?', () => {
+            pushUndoSnapshot();
             note.textBoxes = note.textBoxes.filter(item => item.id !== tb.id);
             if (selectedObjectId === tb.id) selectInteractiveObject(null, null);
             renderInteractiveObjects();
@@ -791,7 +889,8 @@
           ev.stopPropagation();
           ev.preventDefault();
           if (!selectedObjectIds.has(tb.id)) selectInteractiveObject(tb.id, 'text');
-          const peers = collectResizePeers(tb.id);
+          pushUndoSnapshot();
+          const peers = collectResizePeers(tb.id, { x: tb.x, y: tb.y });
           resizeStart = {
             px: ev.clientX,
             py: ev.clientY,
@@ -852,8 +951,11 @@
         imgEl.alt = 'Dropped image';
         imgEl.style.cssText = 'width:100%;height:100%;object-fit:contain;pointer-events:none;display:block;user-select:none;';
 
+        bindObjectContextMenu(box, im, 'image');
+
         const del = makeDeleteButton('Delete Image', () => {
           openConfirmDialog('Delete Image?', 'Remove this image from the canvas?', () => {
+            pushUndoSnapshot();
             note.images = note.images.filter(item => item.id !== im.id);
             if (selectedObjectId === im.id) selectInteractiveObject(null, null);
             renderInteractiveObjects();
@@ -868,7 +970,8 @@
           ev.stopPropagation();
           ev.preventDefault();
           if (!selectedObjectIds.has(im.id)) selectInteractiveObject(im.id, 'image');
-          const peers = collectResizePeers(im.id);
+          pushUndoSnapshot();
+          const peers = collectResizePeers(im.id, { x: im.x, y: im.y });
           resizeStart = { px: ev.clientX, py: ev.clientY, w: im.w, h: im.h, ratio: im.w / Math.max(1, im.h), peers };
           resizeHandle.setPointerCapture(ev.pointerId);
         });
@@ -890,7 +993,9 @@
 
         bindObjectDrag(box, ev => {
           if (ev.button === 2 || ev.target.closest('.note-box-del, .note-box-resize')) return null;
+          if (typeof isDrawTool === 'function' && isDrawTool()) return null;
           ev.stopPropagation();
+          if (ev.shiftKey) { toggleSelection(im.id, 'image'); return null; }
           if (!selectedObjectIds.has(im.id)) selectInteractiveObject(im.id, 'image');
           const dragStart = { px: ev.clientX, py: ev.clientY, peers: collectDragPeers(note, im, box, 'image', true) };
           box.setPointerCapture(ev.pointerId);

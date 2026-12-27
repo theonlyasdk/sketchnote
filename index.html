@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SketchNote — Drawing &amp; Notes</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=JetBrains+Mono:400,500|Caveat:500,700|Comic+Neue:400,700">
   <link rel="stylesheet" href="assets/styles.css">
@@ -70,6 +70,10 @@
         </div>
       </aside>
 
+      <button id="btn-dock-toggle" class="dock-toggle-fab icon-btn elev-6" data-ripple="" aria-label="Brush settings" title="Brush settings">
+        <i class="material-icons">tune</i>
+      </button>
+
       <div id="eraser-mode-bar" class="text-format-bar elev-6" role="toolbar" aria-label="Eraser Mode">
         <button class="note-font-btn selected" data-eraser-mode="normal" data-ripple="">Normal</button>
         <button class="note-font-btn" data-eraser-mode="object" data-ripple="">Object</button>
@@ -93,10 +97,10 @@
         <button class="icon-btn active" data-tool="pen" data-ripple="" aria-label="Pen" title="Pen (P)">
           <i class="material-icons">edit</i>
         </button>
-        <button class="icon-btn" data-tool="marker" data-ripple="" aria-label="Highlighter" title="Highlighter">
+        <button class="icon-btn" data-tool="marker" data-ripple="" aria-label="Highlighter" title="Highlighter (M)">
           <i class="material-icons">brush</i>
         </button>
-        <button class="icon-btn" data-tool="pencil" data-ripple="" aria-label="Pencil" title="Sketch Pencil">
+        <button class="icon-btn" data-tool="pencil" data-ripple="" aria-label="Pencil" title="Sketch Pencil (N)">
           <i class="material-icons">create</i>
         </button>
         <button class="icon-btn" data-tool="eraser" data-ripple="" aria-label="Eraser" title="Eraser (E)">
@@ -104,30 +108,30 @@
             <path d="M16.24 3.56l4.95 4.94c.78.79.78 2.05 0 2.84L12 20.53a4.008 4.008 0 0 1-5.66 0L2.81 17c-.78-.79-.78-2.05 0-2.84l10.6-10.6c.79-.78 2.05-.78 2.83 0zM4.22 15.58l3.54 3.53c.78.79 2.04.79 2.83 0l3.53-3.53-4.95-4.95-4.95 4.95z"></path>
           </svg>
         </button>
-        <button class="icon-btn" data-tool="laser" data-ripple="" aria-label="Laser Pointer" title="Laser Pointer">
+        <button class="icon-btn" data-tool="laser" data-ripple="" aria-label="Laser Pointer" title="Laser Pointer (L)">
           <i class="material-icons">flare</i>
         </button>
         <div class="bar-divider"></div>
-        <button class="icon-btn" data-tool="line" data-ripple="" aria-label="Line" title="Line">
+        <button class="icon-btn" data-tool="line" data-ripple="" aria-label="Line" title="Line (G)">
           <i class="material-icons">horizontal_rule</i>
         </button>
-        <button class="icon-btn" data-tool="arrow" data-ripple="" aria-label="Arrow" title="Arrow">
+        <button class="icon-btn" data-tool="arrow" data-ripple="" aria-label="Arrow" title="Arrow (A)">
           <i class="material-icons">north_east</i>
         </button>
-        <button class="icon-btn" data-tool="rect" data-ripple="" aria-label="Rectangle" title="Rectangle">
+        <button class="icon-btn" data-tool="rect" data-ripple="" aria-label="Rectangle" title="Rectangle (R)">
           <i class="material-icons">crop_square</i>
         </button>
-        <button class="icon-btn" data-tool="circle" data-ripple="" aria-label="Circle" title="Circle">
+        <button class="icon-btn" data-tool="circle" data-ripple="" aria-label="Circle" title="Circle (O)">
           <i class="material-icons">radio_button_unchecked</i>
         </button>
-        <button class="icon-btn" data-tool="triangle" data-ripple="" aria-label="Triangle" title="Triangle">
+        <button class="icon-btn" data-tool="triangle" data-ripple="" aria-label="Triangle" title="Triangle (Y)">
           <i class="material-icons">change_history</i>
         </button>
         <button class="icon-btn" data-tool="text" data-ripple="" aria-label="Add Text Note" title="Add Text Note (T)">
           <i class="material-icons">text_fields</i>
         </button>
         <div class="bar-divider"></div>
-        <button class="icon-btn" data-tool="pan" data-ripple="" aria-label="Pan Canvas" title="Pan / Move Canvas">
+        <button class="icon-btn" data-tool="pan" data-ripple="" aria-label="Pan Canvas" title="Pan / Move Canvas (H)">
           <i class="material-icons">pan_tool</i>
         </button>
       </nav>
@@ -140,14 +144,14 @@
       </button>
 
       <div id="zoom-popover" class="zoom-popover elev-8" role="dialog" aria-label="Zoom and Navigator">
-        <div id="minimap-frame" class="minimap-frame" title="Drag to pan canvas">
+        <div id="minimap-frame" class="minimap-frame" tabindex="0" title="Drag or use arrow keys to pan canvas" aria-label="Navigator minimap. Arrow keys pan the canvas.">
           <canvas id="minimap-canvas" width="216" height="124"></canvas>
         </div>
         <div class="zoom-controls-row">
           <button id="btn-zoom-out" class="zoom-step-btn" data-ripple="" title="Zoom Out" aria-label="Zoom Out">
             <i class="material-icons">remove</i>
           </button>
-          <input id="slider-zoom" class="slider" type="range" min="25" max="400" value="100" aria-label="Zoom Percentage" style="--pct: 8%;">
+          <input id="slider-zoom" class="slider" type="range" min="10" max="400" value="100" aria-label="Zoom Percentage" style="--pct: 23%;">
           <button id="btn-zoom-in" class="zoom-step-btn" data-ripple="" title="Zoom In" aria-label="Zoom In">
             <i class="material-icons">add</i>
           </button>
@@ -161,7 +165,7 @@
   </div>
 
   <!-- Right-Click Radial Tool & Color Wheel -->
-  <div id="radial-menu" class="radial-menu" aria-hidden="true">
+  <div id="radial-menu" class="radial-menu" aria-hidden="true" tabindex="-1">
     <div id="radial-hue-conic" class="radial-hue-conic"></div>
     <svg id="radial-svg" viewBox="0 0 280 280"></svg>
     <div id="radial-icons-layer"></div>
@@ -169,7 +173,7 @@
   </div>
 
   <!-- Smart Hexagonal Object Context Menu -->
-  <div id="obj-ctx-menu" class="obj-ctx-menu" aria-hidden="true">
+  <div id="obj-ctx-menu" class="obj-ctx-menu" aria-hidden="true" tabindex="-1">
     <svg id="obj-ctx-svg" viewBox="0 0 244 244"></svg>
     <div id="obj-ctx-labels"></div>
     <button id="obj-hub-btn" class="obj-hub-btn" data-ripple="">
@@ -203,7 +207,7 @@
           <span>Opacity</span>
           <span class="slider-value"><strong id="layer-opacity-val">100%</strong></span>
         </div>
-        <input id="slider-layer-opacity" class="slider" type="range" min="10" max="100" value="100" aria-label="Active Layer Opacity" style="--pct: 100%;">
+        <input id="slider-layer-opacity" class="slider" type="range" min="0" max="100" value="100" aria-label="Active Layer Opacity" style="--pct: 100%;">
       </div>
 
       <div class="drawer-section-title mdc-overline">Paper Template</div>
@@ -305,6 +309,9 @@
   </div>
 
   <div id="layer-ctx-menu" class="menu elev-8" role="menu" aria-label="Layer Actions">
+    <button class="menu-item" data-action="rename" role="menuitem" data-ripple="">
+      <i class="material-icons">drive_file_rename_outline</i>Rename Layer
+    </button>
     <button class="menu-item" data-action="forward" role="menuitem" data-ripple="">
       <i class="material-icons">arrow_upward</i>Bring Forward
     </button>
@@ -354,10 +361,10 @@
         </div>
         <div id="ctab-hsl" class="color-tab-panel">
           <div class="color-picker-stage">
-            <div id="color-square-hsl" class="color-square" aria-label="Color Saturation and Brightness Square">
+            <div id="color-square-hsl" class="color-square" tabindex="0" role="slider" aria-label="Saturation and lightness. Arrow keys adjust." aria-valuemin="0" aria-valuemax="100">
               <div id="color-square-thumb-hsl" class="color-square-thumb"></div>
             </div>
-            <div id="vbar-hue" class="v-color-bar hue" title="Hue">
+            <div id="vbar-hue" class="v-color-bar hue" tabindex="0" role="slider" aria-label="Hue" aria-valuemin="0" aria-valuemax="360" title="Hue">
               <div id="vbar-hue-thumb" class="v-color-bar-thumb"></div>
             </div>
           </div>
@@ -382,12 +389,12 @@
         </div>
         <div id="ctab-rgb" class="color-tab-panel">
           <div class="color-picker-stage">
-            <div id="color-square-rgb" class="color-square" aria-label="Color Saturation and Brightness Square">
+            <div id="color-square-rgb" class="color-square" tabindex="0" role="slider" aria-label="Saturation and brightness. Arrow keys adjust." aria-valuemin="0" aria-valuemax="100">
               <div id="color-square-thumb-rgb" class="color-square-thumb"></div>
             </div>
-            <div id="vbar-r" class="v-color-bar" title="Red"><div id="vbar-r-thumb" class="v-color-bar-thumb"></div></div>
-            <div id="vbar-g" class="v-color-bar" title="Green"><div id="vbar-g-thumb" class="v-color-bar-thumb"></div></div>
-            <div id="vbar-b" class="v-color-bar" title="Blue"><div id="vbar-b-thumb" class="v-color-bar-thumb"></div></div>
+            <div id="vbar-r" class="v-color-bar" tabindex="0" role="slider" aria-label="Red" aria-valuemin="0" aria-valuemax="255" title="Red"><div id="vbar-r-thumb" class="v-color-bar-thumb"></div></div>
+            <div id="vbar-g" class="v-color-bar" tabindex="0" role="slider" aria-label="Green" aria-valuemin="0" aria-valuemax="255" title="Green"><div id="vbar-g-thumb" class="v-color-bar-thumb"></div></div>
+            <div id="vbar-b" class="v-color-bar" tabindex="0" role="slider" aria-label="Blue" aria-valuemin="0" aria-valuemax="255" title="Blue"><div id="vbar-b-thumb" class="v-color-bar-thumb"></div></div>
           </div>
           <div class="color-slider-row">
             <span class="mdc-caption">R</span>

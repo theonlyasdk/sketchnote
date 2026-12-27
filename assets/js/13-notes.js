@@ -3,8 +3,10 @@
       const tctx = canvas.getContext('2d');
       const nw = n.width || 1600;
       const nh = n.height || 1000;
-      const sx = canvas.width / nw;
-      const sy = canvas.height / nh;
+      const s = Math.min(canvas.width / nw, canvas.height / nh);
+      const ox = (canvas.width - nw * s) / 2;
+      const oy = (canvas.height - nh * s) / 2;
+      const sx = s, sy = s;
 
       tctx.fillStyle = n.paperColor || '#1E1E1E';
       tctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -49,8 +51,9 @@
         tctx.globalAlpha = l.opacity ?? 1;
         const liveCanvas = isCurrent ? document.getElementById(l.id) : null;
         if (liveCanvas) {
-          tctx.drawImage(liveCanvas, 0, 0, canvas.width, canvas.height);
+          tctx.drawImage(liveCanvas, ox, oy, nw * s, nh * s);
         } else if (l.objects && l.objects.length) {
+          tctx.translate(ox, oy);
           tctx.scale(sx, sy);
           for (const obj of l.objects) {
             if (obj.points && obj.points.length) {
@@ -62,7 +65,7 @@
           img.onload = () => {
             tctx.save();
             tctx.globalAlpha = l.opacity ?? 1;
-            tctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            tctx.drawImage(img, ox, oy, nw * s, nh * s);
             tctx.restore();
           };
           img.src = l.dataUrl;
@@ -71,6 +74,7 @@
       });
 
       tctx.save();
+      tctx.translate(ox, oy);
       tctx.scale(sx, sy);
       (n.shapes || []).forEach(sh => drawVectorShapeOnCanvas(tctx, sh));
       (n.textBoxes || []).forEach(tb => {
@@ -78,7 +82,7 @@
         const fs = tb.fontSize || 18;
         tctx.font = `${fs}px ${tb.font || '"Google Sans Flex", sans-serif'}`;
         tctx.fillStyle = tb.color || (isLight ? '#000000' : '#FFFFFF');
-        tb.text.split('\n').forEach((line, i) => {
+        wrapTextToWidth(tb.text, Math.max(40, (tb.width || 220) - 24), tctx).forEach((line, i) => {
           tctx.fillText(line, tb.x + 12, tb.y + 8 + fs + i * fs * 1.4);
         });
       });
@@ -99,24 +103,22 @@
       };
 
       bindOne(prefix + 'rename', () => {
-        if (state.activeNoteId !== n.id) {
-          saveStorage();
-          state.activeNoteId = n.id;
-          loadActiveNote();
-        }
-        openRenameDialog();
+        if (typeof openRenameDialogFor === 'function') openRenameDialogFor('note', n.id, n.title);
+        else openRenameDialog();
       });
 
       bindOne(prefix + 'duplicate', () => {
         saveStorage();
         const copy = JSON.parse(JSON.stringify(n));
-        copy.id = 'note_' + Date.now();
+        copy.id = 'note_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
         copy.title = n.title + ' (Copy)';
-        copy.layers = (copy.layers || []).map((l, idx) => ({
-          ...l,
-          id: 'lyr_' + Date.now() + '_' + idx + '_' + Math.random().toString(36).slice(2, 5)
-        }));
-        if (copy.layers.length) copy.activeLayerId = copy.layers[0].id;
+        const layerIdMap = {};
+        copy.layers = (copy.layers || []).map((l, idx) => {
+          const newId = 'lyr_' + Date.now() + '_' + idx + '_' + Math.random().toString(36).slice(2, 5);
+          layerIdMap[l.id] = newId;
+          return { ...l, id: newId };
+        });
+        if (copy.layers.length) copy.activeLayerId = layerIdMap[n.activeLayerId] || copy.layers[0].id;
         state.notes.unshift(copy);
         state.activeNoteId = copy.id;
         loadActiveNote();
@@ -126,9 +128,12 @@
 
       bindOne(prefix + 'export', () => {
         if (state.activeNoteId !== n.id) {
+          exportReturnNoteId = state.activeNoteId;
           saveStorage();
           state.activeNoteId = n.id;
           loadActiveNote();
+        } else {
+          exportReturnNoteId = null;
         }
         openExportDialog();
       });
@@ -211,6 +216,12 @@
           }
         });
 
+        card.tabIndex = 0;
+        card.setAttribute('role', 'button');
+        card.setAttribute('aria-label', 'Open note ' + n.title);
+        card.addEventListener('keydown', ev => {
+          if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); card.click(); }
+        });
         card.addEventListener('click', () => {
           saveStorage();
           state.activeNoteId = n.id;

@@ -180,13 +180,15 @@
     }
 
     function updateRadialToolFromPointer(clientX, clientY) {
-      const nextTool = getRadialToolByAngle(clientX, clientY);
-      if (nextTool !== state.tool) {
-        state.tool = nextTool;
-        if (state.tool === 'eraser') selectInteractiveObject(null, null);
-        syncToolDockUI();
-        renderRadialMenu();
-      }
+      radialHoveredTool = getRadialToolByAngle(clientX, clientY);
+      renderRadialMenu();
+    }
+    function commitRadialTool(toolId) {
+      if (!toolId || toolId === state.tool) return;
+      state.tool = toolId;
+      if (state.tool === 'eraser') selectInteractiveObject(null, null);
+      syncToolDockUI();
+      saveStorage();
     }
 
     function updateRadialSizeFromPointer(clientX, clientY) {
@@ -226,7 +228,7 @@
     function openRadialMenu(clientX, clientY, shiftKey) {
       closeObjContextMenu();
       closeAllMenus();
-      const pad = 148;
+      const pad = Math.min(148, window.innerWidth / 2, window.innerHeight / 2);
       radialCx = Math.min(window.innerWidth - pad, Math.max(pad, clientX));
       radialCy = Math.min(window.innerHeight - pad, Math.max(pad, clientY));
       radialMenu.style.left = radialCx + 'px';
@@ -237,16 +239,33 @@
       radialHueAngle = (deg * Math.PI) / 180 - Math.PI / 2;
       renderRadialMenu();
       radialOpen = true;
+      radialMenu.setAttribute('aria-hidden', 'false');
       radialMenu.classList.remove('open');
       void radialMenu.offsetWidth;
       radialMenu.classList.add('open');
+      radialMenu.focus({ preventScroll: true });
     }
+
+    radialMenu.addEventListener('keydown', e => {
+      if (!radialOpen) return;
+      const idx = RADIAL_TOOLS.findIndex(t => t.id === state.tool);
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        commitRadialTool(RADIAL_TOOLS[(idx + 1) % RADIAL_TOOLS.length].id);
+        renderRadialMenu();
+        e.preventDefault();
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        commitRadialTool(RADIAL_TOOLS[(idx - 1 + RADIAL_TOOLS.length) % RADIAL_TOOLS.length].id);
+        renderRadialMenu();
+        e.preventDefault();
+      }
+    });
 
     function closeRadialMenu() {
       radialOpen = false;
       radialDragMode = null;
       radialHoveredTool = null;
       radialMenu.classList.remove('open');
+      radialMenu.setAttribute('aria-hidden', 'true');
     }
 
     function isOutsideRadialSafeRadius(clientX, clientY) {
@@ -285,23 +304,26 @@
       if (!radialOpen) return;
       const mode = radialDragMode;
       radialDragMode = null;
-      if (mode === 'hue' || mode === 'size' || mode === 'tool') {
+      if (mode === 'tool') {
+        commitRadialTool(getRadialToolAt(clientX, clientY) || radialHoveredTool);
+        radialHoveredTool = null;
+        renderRadialMenu();
+        return;
+      }
+      if (mode === 'hue' || mode === 'size') {
         saveStorage();
         renderRadialMenu();
         return;
       }
       const pickedTool = getRadialToolAt(clientX, clientY);
       if (pickedTool) {
-        state.tool = pickedTool;
-        if (state.tool === 'eraser') selectInteractiveObject(null, null);
-        syncToolDockUI();
-        saveStorage();
+        commitRadialTool(pickedTool);
         renderRadialMenu();
       }
     }
 
     stage.addEventListener('contextmenu', e => {
-      if (e.target.closest('.vector-shape-box, .note-box')) return;
+      if (e.target.closest('.vector-shape-box, .note-box, .image-box')) return;
       e.preventDefault();
       if (radialOpen) {
         closeRadialMenu();

@@ -201,7 +201,10 @@
       if (!note) return;
       if (lastLoadedNoteId && lastLoadedNoteId !== note.id) {
         stacksByNote[lastLoadedNoteId] = { undo: state.undoStack, redo: state.redoStack };
+        const prevNote = state.notes.find(n => n.id === lastLoadedNoteId);
+        if (prevNote) prevNote.view = { x: state.view.x, y: state.view.y, scale: state.view.scale };
       }
+      const switchedNote = lastLoadedNoteId !== null && lastLoadedNoteId !== note.id;
       if (!note.width) note.width = 1600;
       if (!note.height) note.height = 1000;
       if (!note.shapes) note.shapes = [];
@@ -209,6 +212,9 @@
       if (!note.images) note.images = [];
       applyCanvasDimensions(note.width, note.height);
       document.getElementById('note-title').textContent = note.title;
+      if (lastLoadedNoteId === note.id) {
+        stacksByNote[note.id] = { undo: state.undoStack, redo: state.redoStack };
+      }
       const savedStacks = stacksByNote[note.id];
       state.undoStack = savedStacks ? savedStacks.undo : [];
       state.redoStack = savedStacks ? savedStacks.redo : [];
@@ -243,4 +249,12 @@
       renderLayersUI();
       renderNotesListUI();
       updateMinimap();
+      if (switchedNote) {
+        if (note.view && typeof note.view.scale === 'number') {
+          state.view = { x: note.view.x || 0, y: note.view.y || 0, scale: note.view.scale };
+          applyViewport();
+        } else if (typeof fitCanvasToStage === 'function') {
+          fitCanvasToStage(false);
+        }
+      }
     }

@@ -46,9 +46,10 @@
     previewCanvas.width = CANVAS_W; previewCanvas.height = CANVAS_H;
 
     let snackTimer = null;
-    function showToast(msg) {
+    function showToast(msg, isError = false) {
       const sb = document.getElementById('snackbar');
       document.getElementById('snackbar-msg').textContent = msg;
+      sb.classList.toggle('error', !!isError);
       sb.classList.add('open');
       clearTimeout(snackTimer);
       snackTimer = setTimeout(() => sb.classList.remove('open'), 3200);

@@ -6,7 +6,13 @@
     const minimapFrame = document.getElementById('minimap-frame');
     const minimapCanvas = document.getElementById('minimap-canvas');
 
+    let minimapUpdateQueued = false;
     function updateMinimap() {
+      if (minimapUpdateQueued) return;
+      minimapUpdateQueued = true;
+      requestAnimationFrame(() => { minimapUpdateQueued = false; updateMinimapNow(); });
+    }
+    function updateMinimapNow() {
       const note = getActiveNote();
       if (!note || !minimapCanvas) return;
       const mw = minimapCanvas.width;
@@ -57,9 +63,9 @@
       viewport.style.transform = `translate3d(${state.view.x}px, ${state.view.y}px, 0) scale(${state.view.scale})`;
       const pct = Math.round(state.view.scale * 100);
       zoomPctText.textContent = pct + '%';
-      sliderZoom.value = Math.min(400, Math.max(25, pct));
+      sliderZoom.value = Math.min(400, Math.max(10, pct));
       if (sliderZoom._sliderApi) sliderZoom._sliderApi.sync();
-      else sliderZoom.style.setProperty('--pct', ((sliderZoom.value - 25) / 375 * 100) + '%');
+      else sliderZoom.style.setProperty('--pct', ((sliderZoom.value - 10) / 390 * 100) + '%');
       const note = getActiveNote();
       if (note && note.infinite) {
         renderBackground();
@@ -70,7 +76,7 @@
     }
 
     function setZoomCentered(nextScale, animate = true) {
-      const clamped = Math.min(4, Math.max(0.25, nextScale));
+      const clamped = Math.min(4, Math.max(0.1, nextScale));
       const rect = refreshStageRect();
       const cx = rect.width / 2;
       const cy = rect.height / 2;
@@ -101,9 +107,9 @@
       const scale = Math.min(
         (rect.width - pad * 2) / CANVAS_W,
         (rect.height - pad * 2) / CANVAS_H,
-        1
+        4
       );
-      state.view.scale = Math.max(0.2, scale);
+      state.view.scale = Math.min(4, Math.max(0.1, scale));
       state.view.x = (rect.width - CANVAS_W * state.view.scale) / 2;
       state.view.y = (rect.height - CANVAS_H * state.view.scale) / 2;
       if (animate) {
@@ -160,6 +166,16 @@
     minimapFrame.addEventListener('pointermove', e => { if (minimapDragging) panFromMinimap(e); });
     minimapFrame.addEventListener('pointerup', () => { minimapDragging = false; });
     minimapFrame.addEventListener('pointercancel', () => { minimapDragging = false; });
+    minimapFrame.addEventListener('keydown', e => {
+      const step = e.shiftKey ? 160 : 40;
+      let handled = true;
+      if (e.key === 'ArrowLeft') state.view.x += step;
+      else if (e.key === 'ArrowRight') state.view.x -= step;
+      else if (e.key === 'ArrowUp') state.view.y += step;
+      else if (e.key === 'ArrowDown') state.view.y -= step;
+      else handled = false;
+      if (handled) { e.preventDefault(); applyViewport(); }
+    });
 
     let cachedStageRect = stage.getBoundingClientRect();
     function refreshStageRect() {
@@ -180,8 +196,9 @@
       const rect = stage.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
-      const factor = e.deltaY < 0 ? 1.1 : 0.9;
-      const nextScale = Math.min(4, Math.max(0.25, state.view.scale * factor));
+      const deltaPx = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+      const factor = Math.min(2, Math.max(0.5, Math.exp(-deltaPx * 0.0015)));
+      const nextScale = Math.min(4, Math.max(0.1, state.view.scale * factor));
       state.view.x = mx - (mx - state.view.x) * (nextScale / state.view.scale);
       state.view.y = my - (my - state.view.y) * (nextScale / state.view.scale);
       state.view.scale = nextScale;

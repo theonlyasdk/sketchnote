@@ -77,7 +77,7 @@ html, body {
   height: 100%;
   overflow: hidden;
   overscroll-behavior: none;
-  touch-action: none;
+  touch-action: manipulation;
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   background: var(--background);
@@ -174,7 +174,7 @@ html, body {
   pointer-events: none;
 }
 [data-ripple]:hover::before { opacity: var(--hover); }
-[data-ripple]:focus-visible { outline: none; }
+[data-ripple]:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 [data-ripple]:focus-visible::before { opacity: var(--focus); }
 
 .ripple {
@@ -530,6 +530,7 @@ html, body {
   -webkit-user-select: text;
   word-break: break-word;
   overflow-wrap: break-word;
+  white-space: pre-wrap;
   line-height: 1.2;
   pointer-events: auto;
 }
@@ -586,6 +587,7 @@ html, body {
   cursor: text;
   user-select: text;
   -webkit-user-select: text;
+  white-space: pre-wrap;
   touch-action: manipulation;
 }
 .note-box-content:empty::before {
@@ -670,6 +672,14 @@ html, body {
 }
 .vector-shape-box.is-arrow .note-box-resize {
   display: none !important;
+}
+.dock-toggle-fab {
+  position: absolute;
+  left: 12px;
+  bottom: 92px;
+  z-index: 12;
+  background: var(--surface);
+  display: none;
 }
 .vector-shape-box.is-arrow .note-box-del {
   right: auto;
@@ -1511,6 +1521,7 @@ input[type="range"].slider:disabled {
     opacity: 0;
     pointer-events: none;
   }
+  .dock-toggle-fab { display: inline-flex; }
   .note-box-del {
     width: 38px;
     height: 38px;
@@ -1735,6 +1746,8 @@ input[type="range"].slider:disabled {
   width: 100%;
   min-width: 280px;
   max-width: 400px;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
   background: var(--surface);
   border-radius: var(--radius-s);
   animation: dialog-in 150ms var(--ease-decelerate);
@@ -2022,11 +2035,15 @@ input[type="range"].slider.slider-color::-moz-range-thumb {
   pointer-events: auto;
   transform: translateY(0);
 }
+.snackbar.error {
+  background: var(--error);
+  color: var(--on-error);
+}
 
 @media (max-width: 520px) {
   .hide-xs { display: none !important; }
-  .zoom-chip { display: none; }
   .bar-title { max-width: 130px; font-size: 17px; }
+  .drawer, .drawer.right { width: min(304px, 100vw); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }

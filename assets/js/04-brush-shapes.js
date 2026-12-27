@@ -68,6 +68,21 @@
       ctx.restore();
     }
 
+    function wrapTextToWidth(text, maxWidth, ctx) {
+      const out = [];
+      String(text || '').split('\n').forEach(paragraph => {
+        if (!paragraph) { out.push(''); return; }
+        let line = '';
+        paragraph.split(' ').forEach(word => {
+          const trial = line ? line + ' ' + word : word;
+          if (ctx.measureText(trial).width > maxWidth && line) { out.push(line); line = word; }
+          else line = trial;
+        });
+        out.push(line);
+      });
+      return out;
+    }
+
     function buildShapeSvgMarkup(sh) {
       const w = Math.max(12, sh.w || 24);
       const h = Math.max(12, sh.h || 24);
@@ -76,7 +91,8 @@
       const stroke = sh.color || '#BB86FC';
       const fill = sh.fillColor && sh.fillColor !== 'none' ? sh.fillColor : 'none';
       const op = sh.opacity ?? 1;
-      const common = `stroke="${stroke}" stroke-width="${sw}" fill="${fill}" opacity="${op}" stroke-linecap="round" stroke-linejoin="round"`;
+      const esc = v => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+      const common = `stroke="${esc(stroke)}" stroke-width="${sw}" fill="${esc(fill)}" opacity="${op}" stroke-linecap="round" stroke-linejoin="round"`;
 
       if (sh.type === 'rect') {
         const iw = Math.max(2, w - sw);
@@ -96,7 +112,7 @@
         const rightX = Math.max(leftX + 2, w - half - sw * 0.25);
         return `<polygon points="${topX},${topY} ${rightX},${botY} ${leftX},${botY}" ${common}/>`;
       }
-      const hasExact = sh.type === 'arrow' && typeof sh.x1 === 'number' && typeof sh.x2 === 'number';
+      const hasExact = (sh.type === 'arrow' || sh.type === 'line') && typeof sh.x1 === 'number' && typeof sh.x2 === 'number';
       const x1 = hasExact ? (sh.x1 - sh.x) : (sh.flipX ? w - half : half);
       const y1 = hasExact ? (sh.y1 - sh.y) : (sh.flipY ? h - half : half);
       const x2 = hasExact ? (sh.x2 - sh.x) : (sh.flipX ? half : w - half);
@@ -114,7 +130,7 @@
         const ax2 = x2 - headLen * Math.cos(angle + Math.PI / 6);
         const ay2 = y2 - headLen * Math.sin(angle + Math.PI / 6);
         const lineD = isCurved ? `M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}` : `M ${x1} ${y1} L ${x2} ${y2}`;
-        return `<path d="${lineD} M ${x2} ${y2} L ${ax1} ${ay1} M ${x2} ${y2} L ${ax2} ${ay2}" stroke="${stroke}" stroke-width="${sw}" fill="none" opacity="${op}" stroke-linecap="round" stroke-linejoin="round"/>`;
+        return `<path d="${lineD} M ${x2} ${y2} L ${ax1} ${ay1} M ${x2} ${y2} L ${ax2} ${ay2}" stroke="${esc(stroke)}" stroke-width="${sw}" fill="none" opacity="${op}" stroke-linecap="round" stroke-linejoin="round"/>`;
       }
       return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${sw}" opacity="${op}" stroke-linecap="round"/>`;
     }
@@ -156,7 +172,7 @@
         if (hasFill) ctx.fill();
         ctx.stroke();
       } else {
-        const hasExact = sh.type === 'arrow' && typeof sh.x1 === 'number' && typeof sh.x2 === 'number';
+        const hasExact = (sh.type === 'arrow' || sh.type === 'line') && typeof sh.x1 === 'number' && typeof sh.x2 === 'number';
         const x1 = hasExact ? (sh.x1 - sh.x) : (sh.flipX ? w - half : half);
         const y1 = hasExact ? (sh.y1 - sh.y) : (sh.flipY ? h - half : half);
         const x2 = hasExact ? (sh.x2 - sh.x) : (sh.flipX ? half : w - half);
@@ -189,7 +205,8 @@
         ctx.fillStyle = sh.textColor || sh.color || '#FFFFFF';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        const lines = sh.text.split('\n');
+        const availW = sh.type === 'circle' ? w * 0.68 : sh.type === 'triangle' ? w * 0.52 : Math.max(20, w - Math.max(10, sw + 8) * 2);
+        const lines = wrapTextToWidth(sh.text, availW, ctx);
         lines.forEach((line, idx) => {
           ctx.fillText(line, w / 2, h / 2 + (idx - (lines.length - 1) / 2) * fs * 1.35);
         });

@@ -8,6 +8,9 @@
     let objCtxTarget = null;
     let objCtxKind = null;
     let objCtxLivePreview = false;
+    let objCtxPetals = [];
+    let objCtxCenter = { x: 0, y: 0 };
+    const fontKeyOf = f => String(f || '').replace(/["']/g, '').toLowerCase();
 
     objCtxMenu.addEventListener('click', ev => ev.stopPropagation());
     objCtxMenu.addEventListener('pointerdown', ev => ev.stopPropagation());
@@ -19,34 +22,48 @@
       objCtxKind = kind;
       objCtxLivePreview = keepPreview;
 
-      const pad = 130;
+      const pad = Math.min(130, window.innerWidth / 2, window.innerHeight / 2);
       const cx = Math.min(window.innerWidth - pad, Math.max(pad, clientX));
       const cy = Math.min(window.innerHeight - pad, Math.max(pad, clientY));
+      objCtxCenter = { x: cx, y: cy };
       objCtxMenu.style.left = cx + 'px';
       objCtxMenu.style.top = cy + 'px';
       objCtxMenu.classList.toggle('live-preview', keepPreview);
 
       const hasText = !!(targetObj.text && targetObj.text.trim().length > 0);
       const isEmptyShape = kind === 'shape' && !hasText;
+      const isImage = kind === 'image';
+      const noFill = kind === 'shape' && (targetObj.type === 'line' || targetObj.type === 'arrow');
+      const sw = targetObj.strokeWidth || 4;
+      const fsNow = targetObj.fontSize || 18;
 
-      const petals = isEmptyShape ? [
+      const petals = isImage ? [
+        { id: 'sizeUp', icon: 'add', label: `${Math.round(targetObj.w || 0)}px`, preview: true },
+        { id: 'clone', icon: 'content_copy', label: 'Clone' },
+        { id: 'front', icon: 'flip_to_front', label: 'Front' },
+        { id: 'delete', icon: 'delete_outline', label: 'Delete', danger: true },
+        { id: 'sizeDown', icon: 'remove', label: `${Math.round(targetObj.h || 0)}px`, preview: true }
+      ] : isEmptyShape ? [
         { id: 'strokeColor', icon: 'border_color', label: 'Stroke', colorDot: targetObj.color },
-        { id: 'strokeUp', icon: 'add', label: `${targetObj.strokeWidth || 4}px`, preview: true },
+        { id: 'strokeUp', icon: 'add', label: `${sw}px`, preview: true, disabled: sw >= 24 },
         { id: 'clone', icon: 'content_copy', label: 'Clone' },
         { id: 'delete', icon: 'delete_outline', label: 'Delete', danger: true },
-        { id: 'fillColor', icon: 'format_color_fill', label: 'Fill', colorDot: targetObj.fillColor === 'none' ? 'transparent' : targetObj.fillColor },
-        { id: 'strokeDown', icon: 'remove', label: `${targetObj.strokeWidth || 4}px`, preview: true }
+        noFill
+          ? { id: 'front', icon: 'flip_to_front', label: 'Front' }
+          : { id: 'fillColor', icon: 'format_color_fill', label: 'Fill', colorDot: targetObj.fillColor === 'none' ? 'transparent' : targetObj.fillColor },
+        { id: 'strokeDown', icon: 'remove', label: `${sw}px`, preview: true, disabled: sw <= 1 }
       ] : [
-        { id: 'font', icon: 'font_download', label: (FONT_CYCLE.find(f => f.family === targetObj.font) || FONT_CYCLE[0]).label },
-        { id: 'sizeUp', icon: 'text_increase', label: `${targetObj.fontSize || 18}px`, preview: true },
+        { id: 'font', icon: 'font_download', label: (FONT_CYCLE.find(f => fontKeyOf(f.family) === fontKeyOf(targetObj.font)) || FONT_CYCLE[0]).label },
+        { id: 'sizeUp', icon: 'text_increase', label: `${fsNow}px`, preview: true, disabled: fsNow >= 96 },
         { id: 'clone', icon: 'content_copy', label: 'Clone' },
         { id: 'delete', icon: 'delete_outline', label: 'Delete', danger: true },
         { id: 'front', icon: 'flip_to_front', label: 'Front' },
-        { id: 'sizeDown', icon: 'text_decrease', label: `${targetObj.fontSize || 18}px`, preview: true }
+        { id: 'sizeDown', icon: 'text_decrease', label: `${fsNow}px`, preview: true, disabled: fsNow <= 12 }
       ];
+      objCtxPetals = petals;
 
-      objHubBtn.querySelector('.material-icons').textContent = isEmptyShape ? 'text_fields' : 'edit';
-      objHubText.textContent = isEmptyShape ? 'Add Text' : 'Edit Text';
+      objHubBtn.querySelector('.material-icons').textContent = isImage ? 'aspect_ratio' : isEmptyShape ? 'text_fields' : 'edit';
+      objHubText.textContent = isImage ? 'Resize Image' : isEmptyShape ? 'Add Text' : 'Edit Text';
 
       const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
       const baseFill = isDark ? '#2B2B2B' : '#FFFFFF';
@@ -100,15 +117,30 @@
         });
         el.addEventListener('pointerdown', ev => {
           ev.stopPropagation();
+          if (petalDef.disabled) return;
           handleObjContextAction(action, cx, cy);
         });
       });
 
       objCtxMenu.classList.add('open');
+      objCtxMenu.setAttribute('aria-hidden', 'false');
+      objCtxMenu.focus({ preventScroll: true });
     }
+
+    objCtxMenu.addEventListener('keydown', ev => {
+      const digit = parseInt(ev.key, 10);
+      if (digit >= 1 && digit <= objCtxPetals.length) {
+        const petal = objCtxPetals[digit - 1];
+        if (petal && !petal.disabled) {
+          ev.preventDefault();
+          handleObjContextAction(petal.id, objCtxCenter.x, objCtxCenter.y);
+        }
+      }
+    });
 
     function closeObjContextMenu() {
       objCtxMenu.classList.remove('open', 'live-preview');
+      objCtxMenu.setAttribute('aria-hidden', 'true');
       objCtxTarget = null;
       objCtxKind = null;
       objCtxLivePreview = false;
@@ -139,48 +171,47 @@
       const target = objCtxTarget;
       const kind = objCtxKind;
 
-      if (action === 'strokeColor') {
-        const idx = PALETTE.findIndex(c => c.toLowerCase() === (target.color || '').toLowerCase());
-        target.color = state.color !== target.color ? state.color : PALETTE[(idx + 1) % PALETTE.length];
-        renderInteractiveObjects();
-        saveStorage();
-        openObjContextMenu(cx, cy, target, kind);
-      } else if (action === 'fillColor') {
-        if (!target.fillColor || target.fillColor === 'none') {
-          target.fillColor = state.color + '44';
-        } else if (target.fillColor.length === 9) {
-          target.fillColor = state.color;
-        } else {
-          target.fillColor = 'none';
-        }
-        renderInteractiveObjects();
-        updateMinimap();
-        saveStorage();
+      if (action === 'strokeColor' || action === 'fillColor') {
+        pushUndoSnapshot();
+        pendingColorApply = { id: target.id, prop: action === 'strokeColor' ? 'color' : 'fillColor' };
         closeObjContextMenu();
-        state.tool = 'select';
-        syncToolDockUI();
+        document.getElementById('btn-color')?.click();
       } else if (action === 'strokeUp' || action === 'strokeDown') {
+        pushUndoSnapshot();
         const delta = action === 'strokeUp' ? 2 : -2;
         target.strokeWidth = Math.min(24, Math.max(1, (target.strokeWidth || 4) + delta));
         renderInteractiveObjects();
         saveStorage();
         openObjContextMenu(cx, cy, target, kind, true);
       } else if (action === 'font') {
-        const idx = FONT_CYCLE.findIndex(f => f.family === target.font);
+        pushUndoSnapshot();
+        const idx = FONT_CYCLE.findIndex(f => fontKeyOf(f.family) === fontKeyOf(target.font));
         target.font = FONT_CYCLE[(idx + 1) % FONT_CYCLE.length].family;
         renderInteractiveObjects();
         saveStorage();
         openObjContextMenu(cx, cy, target, kind, false);
       } else if (action === 'sizeUp' || action === 'sizeDown') {
-        const delta = action === 'sizeUp' ? 4 : -4;
-        target.fontSize = Math.min(96, Math.max(12, (target.fontSize || 18) + delta));
+        pushUndoSnapshot();
+        if (kind === 'image') {
+          const f = action === 'sizeUp' ? 1.1 : 0.9;
+          target.w = Math.min(4096, Math.max(24, Math.round((target.w || 100) * f)));
+          target.h = Math.min(4096, Math.max(24, Math.round((target.h || 100) * f)));
+        } else {
+          const delta = action === 'sizeUp' ? 4 : -4;
+          target.fontSize = Math.min(96, Math.max(12, (target.fontSize || 18) + delta));
+        }
         renderInteractiveObjects();
+        updateMinimap();
         saveStorage();
         openObjContextMenu(cx, cy, target, kind, true);
       } else if (action === 'front') {
+        pushUndoSnapshot();
         if (kind === 'shape') {
           note.shapes = note.shapes.filter(s => s.id !== target.id);
           note.shapes.push(target);
+        } else if (kind === 'image') {
+          note.images = note.images.filter(t => t.id !== target.id);
+          note.images.push(target);
         } else {
           note.textBoxes = note.textBoxes.filter(t => t.id !== target.id);
           note.textBoxes.push(target);
@@ -189,17 +220,19 @@
         saveStorage();
         closeObjContextMenu();
       } else if (action === 'clone') {
+        pushUndoSnapshot();
         const copy = JSON.parse(JSON.stringify(target));
-        copy.id = (kind === 'shape' ? 'shp_' : 'tb_') + Date.now();
+        copy.id = (kind === 'shape' ? 'shp_' : kind === 'image' ? 'img_' : 'tb_') + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
         copy.x = Math.max(0, Math.min((copy.x ?? 0) + 24, note.infinite ? Infinity : (note.width || CANVAS_W) - (copy.w || copy.width || 0)));
         copy.y = Math.max(0, Math.min((copy.y ?? 0) + 24, note.infinite ? Infinity : (note.height || CANVAS_H) - (copy.h || 48)));
-        if (kind === 'shape' && copy.type === 'arrow') {
+        if (kind === 'shape' && (copy.type === 'arrow' || copy.type === 'line')) {
           const adx = copy.x - target.x, ady = copy.y - target.y;
           if (typeof copy.x1 === 'number') { copy.x1 += adx; copy.y1 += ady; copy.x2 += adx; copy.y2 += ady; }
           copy.startBinding = null;
           copy.endBinding = null;
         }
         if (kind === 'shape') note.shapes.push(copy);
+        else if (kind === 'image') note.images.push(copy);
         else note.textBoxes.push(copy);
         selectInteractiveObject(copy.id, kind);
         renderInteractiveObjects();
@@ -208,8 +241,11 @@
         closeObjContextMenu();
       } else if (action === 'delete') {
         closeObjContextMenu();
-        openConfirmDialog(kind === 'shape' ? 'Delete Shape?' : 'Delete Text Box?', 'Remove this from the canvas?', () => {
+        openConfirmDialog(kind === 'shape' ? 'Delete Shape?' : kind === 'image' ? 'Delete Image?' : 'Delete Text Box?', 'Remove this from the canvas?', () => {
+          pushUndoSnapshot();
+          clearBindingsTo(note, new Set([target.id]));
           if (kind === 'shape') note.shapes = note.shapes.filter(s => s.id !== target.id);
+          else if (kind === 'image') note.images = note.images.filter(s => s.id !== target.id);
           else note.textBoxes = note.textBoxes.filter(t => t.id !== target.id);
           selectInteractiveObject(null, null);
           renderInteractiveObjects();

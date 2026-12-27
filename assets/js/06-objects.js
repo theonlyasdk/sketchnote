@@ -158,9 +158,10 @@
     function clearSnapGuides() {
       previewCtx.setTransform(1, 0, 0, 1, 0, 0);
       previewCtx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+      previewCtx.setTransform(backingScale, 0, 0, backingScale, 0, 0);
       const infNote = getActiveNote();
       if (infNote && infNote.infinite) {
-        previewCtx.setTransform(state.view.scale, 0, 0, state.view.scale, state.view.x, state.view.y);
+        previewCtx.setTransform(state.view.scale * backingScale, 0, 0, state.view.scale * backingScale, state.view.x * backingScale, state.view.y * backingScale);
       }
     }
 

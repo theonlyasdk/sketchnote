@@ -40,10 +40,24 @@
     const notesLayer = document.getElementById('notes-layer');
     const previewCtx = previewCanvas.getContext('2d');
 
+    let backingScale = 1;
+    function computeBackingScale(w, h) {
+      const base = Math.min(2, window.devicePixelRatio || 1);
+      const maxDim = 4096;
+      const m = Math.max(w || 1, h || 1);
+      return Math.min(base, Math.max(1, maxDim / m));
+    }
+    function refreshBackingScale() {
+      backingScale = computeBackingScale(CANVAS_W, CANVAS_H);
+      return backingScale;
+    }
+    function backingSize(logical) { return Math.max(1, Math.round(logical * backingScale)); }
+
+    refreshBackingScale();
     paper.style.width = CANVAS_W + 'px';
     paper.style.height = CANVAS_H + 'px';
-    bgCanvas.width = CANVAS_W; bgCanvas.height = CANVAS_H;
-    previewCanvas.width = CANVAS_W; previewCanvas.height = CANVAS_H;
+    bgCanvas.width = backingSize(CANVAS_W); bgCanvas.height = backingSize(CANVAS_H);
+    previewCanvas.width = backingSize(CANVAS_W); previewCanvas.height = backingSize(CANVAS_H);
 
     let snackTimer = null;
     function showToast(msg, isError = false) {

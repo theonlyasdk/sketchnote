@@ -530,27 +530,149 @@
     document.getElementById('btn-export-cancel').addEventListener('click', () => { dialogExport.classList.remove('open'); restoreAfterExport(); });
     dialogExport.addEventListener('click', e => { if (e.target === dialogExport) { dialogExport.classList.remove('open'); restoreAfterExport(); } });
 
+    function infiniteViewRect() {
+      const sc = state.view.scale || 1;
+      return { x: -state.view.x / sc, y: -state.view.y / sc, w: CANVAS_W / sc, h: CANVAS_H / sc };
+    }
+
+    function computeInfiniteExportBox(note) {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      const include = (x, y, w, h) => {
+        if (![x, y, w, h].every(Number.isFinite)) return;
+        minX = Math.min(minX, x); minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x + w); maxY = Math.max(maxY, y + h);
+      };
+      const vr = infiniteViewRect();
+      (note.layers || []).forEach(l => {
+        if (!l.visible) return;
+        if (l.objects && l.objects.length) {
+          l.objects.forEach(o => (o.points || []).forEach(p => include(p.x, p.y, 0, 0)));
+        } else {
+          include(vr.x, vr.y, vr.w, vr.h);
+        }
+      });
+      (note.shapes || []).forEach(sh => include(sh.x, sh.y, sh.w, sh.h));
+      (note.images || []).forEach(im => include(im.x, im.y, im.w, im.h));
+      (note.textBoxes || []).forEach(tb => {
+        const fs = tb.fontSize || 18;
+        const lines = Math.max(1, String(tb.text || '').split('\n').length);
+        include(tb.x, tb.y, tb.width || 220, lines * fs * 1.4 + 24);
+      });
+      if (!Number.isFinite(minX)) { minX = vr.x; minY = vr.y; maxX = vr.x + vr.w; maxY = vr.y + vr.h; }
+      const pad = 24;
+      return { x: minX - pad, y: minY - pad, w: Math.max(1, maxX - minX + pad * 2), h: Math.max(1, maxY - minY + pad * 2) };
+    }
+
+    function drawInfinitePaper(ctx, note, box) {
+      ctx.save();
+      ctx.fillStyle = note.paperColor;
+      ctx.fillRect(box.x, box.y, box.w, box.h);
+      const isLight = note.paperColor === '#FFFFFF' || note.paperColor === '#FAF6EE';
+      const lineColor = isLight ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.12)';
+      ctx.strokeStyle = lineColor;
+      ctx.fillStyle = lineColor;
+      ctx.lineWidth = 1;
+      const x1 = box.x + box.w, y1 = box.y + box.h;
+      if (note.template === 'dots') {
+        for (let x = Math.floor(box.x / 32) * 32; x < x1; x += 32) {
+          for (let y = Math.floor(box.y / 32) * 32; y < y1; y += 32) {
+            ctx.beginPath(); ctx.arc(x, y, 1.5, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+      } else if (note.template === 'ruled') {
+        ctx.beginPath();
+        for (let y = Math.floor(box.y / 40) * 40; y < y1; y += 40) {
+          ctx.moveTo(box.x, y); ctx.lineTo(x1, y);
+        }
+        ctx.stroke();
+      } else if (note.template === 'grid') {
+        if (note.paperColor === '#0D2B45') {
+          ctx.strokeStyle = 'rgba(173, 216, 255, 0.10)';
+          ctx.beginPath();
+          for (let x = Math.floor(box.x / 16) * 16; x < x1; x += 16) { if (Math.abs(x % 80) < 0.01) continue; ctx.moveTo(x, box.y); ctx.lineTo(x, y1); }
+          for (let y = Math.floor(box.y / 16) * 16; y < y1; y += 16) { if (Math.abs(y % 80) < 0.01) continue; ctx.moveTo(box.x, y); ctx.lineTo(x1, y); }
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(173, 216, 255, 0.28)';
+          ctx.beginPath();
+          for (let x = Math.floor(box.x / 80) * 80; x < x1; x += 80) { ctx.moveTo(x, box.y); ctx.lineTo(x, y1); }
+          for (let y = Math.floor(box.y / 80) * 80; y < y1; y += 80) { ctx.moveTo(box.x, y); ctx.lineTo(x1, y); }
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          for (let x = Math.floor(box.x / 32) * 32; x < x1; x += 32) { ctx.moveTo(x, box.y); ctx.lineTo(x, y1); }
+          for (let y = Math.floor(box.y / 32) * 32; y < y1; y += 32) { ctx.moveTo(box.x, y); ctx.lineTo(x1, y); }
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    function compositeInfiniteLayers(ctx, note, box, expScale) {
+      const vr = infiniteViewRect();
+      (note.layers || []).forEach(l => {
+        if (!l.visible) return;
+        if (l.objects && l.objects.length) {
+          const tmp = document.createElement('canvas');
+          tmp.width = Math.max(1, Math.round(box.w * expScale));
+          tmp.height = Math.max(1, Math.round(box.h * expScale));
+          const tctx = tmp.getContext('2d');
+          tctx.setTransform(expScale, 0, 0, expScale, -box.x * expScale, -box.y * expScale);
+          l.objects.forEach(o => {
+            if (o.points && o.points.length) renderPointSeries(tctx, o.points, o.tool, o.color, o.size, o.opacity);
+          });
+          ctx.save();
+          ctx.globalAlpha = l.opacity ?? 1;
+          ctx.drawImage(tmp, box.x, box.y, box.w, box.h);
+          ctx.restore();
+        } else {
+          const c = document.getElementById(l.id);
+          if (!c) return;
+          ctx.save();
+          ctx.globalAlpha = l.opacity ?? 1;
+          ctx.drawImage(c, 0, 0, c.width, c.height, vr.x, vr.y, vr.w, vr.h);
+          ctx.restore();
+        }
+      });
+    }
+
     function performExport() {
       const note = getActiveNote();
       const includeBg = exportIncludeBg.checked;
       const baseName = (note.title || 'sketchnote').replace(/[^a-z0-9_-]+/gi, '_').replace(/^_+|_+$/g, '') || 'sketchnote';
+      const isInf = !!note.infinite;
+      const expBox = isInf ? computeInfiniteExportBox(note) : null;
+      const expScale = isInf
+        ? Math.max(0.05, Math.min(backingScale, 4096 / Math.max(expBox.w, expBox.h)))
+        : backingScale;
+      const expW = isInf ? expBox.w : CANVAS_W;
+      const expH = isInf ? expBox.h : CANVAS_H;
+      const expOX = isInf ? -expBox.x * expScale : 0;
+      const expOY = isInf ? -expBox.y * expScale : 0;
 
       if (exportFormat === 'svg') {
         const layersCanvas = document.createElement('canvas');
-        layersCanvas.width = CANVAS_W;
-        layersCanvas.height = CANVAS_H;
+        layersCanvas.width = Math.max(1, Math.round(expW * expScale));
+        layersCanvas.height = Math.max(1, Math.round(expH * expScale));
         const lctx = layersCanvas.getContext('2d');
-        if (includeBg) lctx.drawImage(bgCanvas, 0, 0);
-        note.layers.forEach(l => {
-          if (!l.visible) return;
-          const c = document.getElementById(l.id);
-          if (c) {
-            lctx.save();
-            lctx.globalAlpha = l.opacity;
-            lctx.drawImage(c, 0, 0);
-            lctx.restore();
-          }
-        });
+        lctx.setTransform(expScale, 0, 0, expScale, expOX, expOY);
+        if (includeBg) {
+          if (isInf) drawInfinitePaper(lctx, note, expBox);
+          else lctx.drawImage(bgCanvas, 0, 0, CANVAS_W, CANVAS_H);
+        }
+        if (isInf) {
+          compositeInfiniteLayers(lctx, note, expBox, expScale);
+        } else {
+          note.layers.forEach(l => {
+            if (!l.visible) return;
+            const c = document.getElementById(l.id);
+            if (c) {
+              lctx.save();
+              lctx.globalAlpha = l.opacity;
+              lctx.drawImage(c, 0, 0, CANVAS_W, CANVAS_H);
+              lctx.restore();
+            }
+          });
+        }
         const imgData = layersCanvas.toDataURL('image/png');
         const shapeEls = (note.shapes || []).map(sh => {
           const inner = buildShapeSvgMarkup(sh);
@@ -584,7 +706,10 @@
         const imageEls = (note.images || []).map(im =>
           `<image href="${escapeHtml(String(im.src || ''))}" x="${im.x}" y="${im.y}" width="${im.w}" height="${im.h}" preserveAspectRatio="xMidYMid meet"/>`
         ).join('');
-        const svgStr = `<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_W}" height="${CANVAS_H}" viewBox="0 0 ${CANVAS_W} ${CANVAS_H}"><image href="${imgData}" width="${CANVAS_W}" height="${CANVAS_H}"/>${imageEls}${shapeEls}${textEls}</svg>`;
+        const viewBox = isInf ? `${expBox.x} ${expBox.y} ${expW} ${expH}` : `0 0 ${CANVAS_W} ${CANVAS_H}`;
+        const imgX = isInf ? expBox.x : 0;
+        const imgY = isInf ? expBox.y : 0;
+        const svgStr = `<svg xmlns="http://www.w3.org/2000/svg" width="${expW}" height="${expH}" viewBox="${viewBox}"><image href="${imgData}" x="${imgX}" y="${imgY}" width="${expW}" height="${expH}"/>${imageEls}${shapeEls}${textEls}</svg>`;
         const blob = new Blob([svgStr], { type: 'image/svg+xml' });
         const a = document.createElement('a');
         a.download = baseName + '.svg';
@@ -598,22 +723,28 @@
       }
 
       const out = document.createElement('canvas');
-      out.width = CANVAS_W;
-      out.height = CANVAS_H;
+      out.width = Math.max(1, Math.round(expW * expScale));
+      out.height = Math.max(1, Math.round(expH * expScale));
       const ctx = out.getContext('2d');
+      ctx.setTransform(expScale, 0, 0, expScale, expOX, expOY);
       if (includeBg) {
-        ctx.drawImage(bgCanvas, 0, 0);
+        if (isInf) drawInfinitePaper(ctx, note, expBox);
+        else ctx.drawImage(bgCanvas, 0, 0, CANVAS_W, CANVAS_H);
       }
-      note.layers.forEach(l => {
-        if (!l.visible) return;
-        const c = document.getElementById(l.id);
-        if (c) {
-          ctx.save();
-          ctx.globalAlpha = l.opacity;
-          ctx.drawImage(c, 0, 0);
-          ctx.restore();
-        }
-      });
+      if (isInf) {
+        compositeInfiniteLayers(ctx, note, expBox, expScale);
+      } else {
+        note.layers.forEach(l => {
+          if (!l.visible) return;
+          const c = document.getElementById(l.id);
+          if (c) {
+            ctx.save();
+            ctx.globalAlpha = l.opacity;
+            ctx.drawImage(c, 0, 0, CANVAS_W, CANVAS_H);
+            ctx.restore();
+          }
+        });
+      }
       (note.images || []).forEach(im => {
         const domImg = notesLayer.querySelector(`.image-box[data-id="${im.id}"] img`);
         if (domImg && domImg.complete && domImg.naturalWidth) {
@@ -638,7 +769,7 @@
       a.href = out.toDataURL(mime, 0.92);
       a.click();
       dialogExport.classList.remove('open');
-      showToast('Downloaded ' + exportFormat.toUpperCase() + (includeBg ? '' : ' (transparent background)'));
+      showToast('Downloaded ' + exportFormat.toUpperCase() + (includeBg ? '' : ' (transparent background)') + (isInf ? ' (full infinite canvas)' : ''));
       restoreAfterExport();
     }
 
@@ -698,7 +829,7 @@
       openConfirmDialog('Clear Layer?', 'Remove all strokes on the active layer? Undo can restore them.', () => {
         pushUndoSnapshot();
         const c = document.getElementById(getActiveLayer().id);
-        if (c) c.getContext('2d').clearRect(0, 0, CANVAS_W, CANVAS_H);
+        if (c) { const cx2 = c.getContext('2d'); cx2.save(); cx2.setTransform(1, 0, 0, 1, 0, 0); cx2.clearRect(0, 0, c.width, c.height); cx2.restore(); }
         getActiveLayer().objects = [];
         updateMinimap();
         saveStorage();
@@ -977,7 +1108,7 @@
           } else if (l.dataUrl) {
             const c = document.getElementById(l.id);
             const img = new Image();
-            img.onload = () => { if (c) { c.getContext('2d').drawImage(img, 0, 0); updateMinimap(); } };
+            img.onload = () => { if (c) { c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); updateMinimap(); } };
             img.src = l.dataUrl;
           }
         });
@@ -1000,9 +1131,11 @@
         snap.width = c.width;
         snap.height = c.height;
         snap.getContext('2d').drawImage(c, 0, 0);
-        c.width = nw;
-        c.height = nh;
-        c.getContext('2d').drawImage(snap, 0, 0);
+        const newScale = computeBackingScale(nw, nh);
+        c.width = Math.round(nw * newScale);
+        c.height = Math.round(nh * newScale);
+        const ratio = newScale / Math.max(0.01, backingScale);
+        c.getContext('2d').drawImage(snap, 0, 0, Math.round(snap.width * ratio), Math.round(snap.height * ratio));
       });
       note.width = nw;
       note.height = nh;

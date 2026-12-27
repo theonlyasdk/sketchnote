@@ -12,12 +12,19 @@
       minimapUpdateQueued = true;
       requestAnimationFrame(() => { minimapUpdateQueued = false; updateMinimapNow(); });
     }
+    const MINIMAP_W = 216, MINIMAP_H = 124;
     function updateMinimapNow() {
       const note = getActiveNote();
       if (!note || !minimapCanvas) return;
-      const mw = minimapCanvas.width;
-      const mh = minimapCanvas.height;
+      const mScale = Math.min(2, window.devicePixelRatio || 1);
+      const bw = Math.round(MINIMAP_W * mScale), bh = Math.round(MINIMAP_H * mScale);
+      if (minimapCanvas.width !== bw || minimapCanvas.height !== bh) {
+        minimapCanvas.width = bw; minimapCanvas.height = bh;
+      }
+      const mw = MINIMAP_W;
+      const mh = MINIMAP_H;
       const mctx = minimapCanvas.getContext('2d');
+      mctx.setTransform(mScale, 0, 0, mScale, 0, 0);
       mctx.clearRect(0, 0, mw, mh);
 
       const scale = Math.min((mw - 12) / CANVAS_W, (mh - 12) / CANVAS_H);
@@ -143,8 +150,8 @@
     let minimapDragging = false;
     function panFromMinimap(e) {
       const r = minimapFrame.getBoundingClientRect();
-      const mw = minimapCanvas.width;
-      const mh = minimapCanvas.height;
+      const mw = MINIMAP_W;
+      const mh = MINIMAP_H;
       const scale = Math.min((mw - 12) / CANVAS_W, (mh - 12) / CANVAS_H);
       const ox = (mw - CANVAS_W * scale) / 2;
       const oy = (mh - CANVAS_H * scale) / 2;

@@ -53,9 +53,12 @@
     window.addEventListener('keydown', e => {
       if (e.code !== 'Space' || e.repeat) return;
       const tag = e.target.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || e.target.isContentEditable) return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target.isContentEditable) return;
       spaceHeld = true;
-      e.preventDefault();
+      // On a focused button, do not preventDefault: a quick tap must still activate it.
+      // If the user starts dragging on the canvas while holding Space, pointerdown
+      // blurs the button (canceling activation) and pans instead.
+      if (tag !== 'BUTTON') e.preventDefault();
     });
     window.addEventListener('keyup', e => {
       if (e.code === 'Space') spaceHeld = false;
@@ -199,7 +202,9 @@
         return;
       }
       if (note && note.infinite) {
-        ctx.setTransform(state.view.scale, 0, 0, state.view.scale, state.view.x, state.view.y);
+        ctx.setTransform(state.view.scale * backingScale, 0, 0, state.view.scale * backingScale, state.view.x * backingScale, state.view.y * backingScale);
+      } else {
+        ctx.setTransform(backingScale, 0, 0, backingScale, 0, 0);
       }
       for (const obj of objs) {
         if (obj.points && obj.points.length) {
@@ -345,6 +350,9 @@
       const overObject = e.target.closest('.note-box, .vector-shape-box, .image-box');
       if (overObject && !isDrawTool() && state.tool !== 'text') return;
       if (overObject && state.tool === 'text' && e.target.closest('.note-box-content')) return;
+      if (spaceHeld && document.activeElement?.tagName === 'BUTTON') {
+        document.activeElement.blur();
+      }
       refreshStageRect();
       closeObjContextMenu();
       closeRadialMenu();
@@ -466,9 +474,9 @@
         if (activeDrawCtx) {
           const note = getActiveNote();
           if (note && note.infinite) {
-            activeDrawCtx.setTransform(state.view.scale, 0, 0, state.view.scale, state.view.x, state.view.y);
+            activeDrawCtx.setTransform(state.view.scale * backingScale, 0, 0, state.view.scale * backingScale, state.view.x * backingScale, state.view.y * backingScale);
           } else {
-            activeDrawCtx.setTransform(1, 0, 0, 1, 0, 0);
+            activeDrawCtx.setTransform(backingScale, 0, 0, backingScale, 0, 0);
           }
         }
         drawIdx = 2;

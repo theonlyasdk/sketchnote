@@ -6,6 +6,7 @@
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = note.paperColor;
       ctx.fillRect(0, 0, bgCanvas.width, bgCanvas.height);
+      ctx.setTransform(backingScale, 0, 0, backingScale, 0, 0);
 
       const isLight = note.paperColor === '#FFFFFF' || note.paperColor === '#FAF6EE';
       const lineColor = isLight ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.12)';
@@ -17,11 +18,11 @@
         const sc = state.view.scale;
         const vx = state.view.x, vy = state.view.y;
         const x0 = Math.floor((-vx / sc) / 32) * 32;
-        const x1 = (-vx + bgCanvas.width) / sc + 32;
+        const x1 = (-vx + CANVAS_W) / sc + 32;
         const y0 = Math.floor((-vy / sc) / 40) * 40;
-        const y1 = (-vy + bgCanvas.height) / sc + 40;
+        const y1 = (-vy + CANVAS_H) / sc + 40;
         ctx.save();
-        ctx.setTransform(sc, 0, 0, sc, vx, vy);
+        ctx.setTransform(sc * backingScale, 0, 0, sc * backingScale, vx * backingScale, vy * backingScale);
         ctx.lineWidth = 1 / sc;
         if (note.template === 'dots') {
           for (let x = x0; x < x1; x += 32) {
@@ -35,45 +36,45 @@
           ctx.beginPath();
           for (let y = y0; y < y1; y += 40) {
             ctx.moveTo(-vx / sc, y);
-            ctx.lineTo((-vx + bgCanvas.width) / sc, y);
+            ctx.lineTo((-vx + CANVAS_W) / sc, y);
           }
           ctx.stroke();
         } else if (note.template === 'grid') {
           if (note.paperColor === '#0D2B45') {
             const minor = 16, major = 80;
             const mx0 = Math.floor((-vx / sc) / minor) * minor;
-            const mx1 = (-vx + bgCanvas.width) / sc + minor;
+            const mx1 = (-vx + CANVAS_W) / sc + minor;
             const my0 = Math.floor((-vy / sc) / minor) * minor;
-            const my1 = (-vy + bgCanvas.height) / sc + minor;
+            const my1 = (-vy + CANVAS_H) / sc + minor;
             ctx.strokeStyle = 'rgba(173, 216, 255, 0.10)';
             ctx.beginPath();
             for (let x = mx0; x < mx1; x += minor) {
               if (Math.abs(x % major) < 0.01) continue;
-              ctx.moveTo(x, -vy / sc); ctx.lineTo(x, (-vy + bgCanvas.height) / sc);
+              ctx.moveTo(x, -vy / sc); ctx.lineTo(x, (-vy + CANVAS_H) / sc);
             }
             for (let y = my0; y < my1; y += minor) {
               if (Math.abs(y % major) < 0.01) continue;
-              ctx.moveTo(-vx / sc, y); ctx.lineTo((-vx + bgCanvas.width) / sc, y);
+              ctx.moveTo(-vx / sc, y); ctx.lineTo((-vx + CANVAS_W) / sc, y);
             }
             ctx.stroke();
             ctx.strokeStyle = 'rgba(173, 216, 255, 0.28)';
             ctx.beginPath();
             for (let x = Math.floor((-vx / sc) / major) * major; x < mx1; x += major) {
-              ctx.moveTo(x, -vy / sc); ctx.lineTo(x, (-vy + bgCanvas.height) / sc);
+              ctx.moveTo(x, -vy / sc); ctx.lineTo(x, (-vy + CANVAS_H) / sc);
             }
             for (let y = Math.floor((-vy / sc) / major) * major; y < my1; y += major) {
-              ctx.moveTo(-vx / sc, y); ctx.lineTo((-vx + bgCanvas.width) / sc, y);
+              ctx.moveTo(-vx / sc, y); ctx.lineTo((-vx + CANVAS_W) / sc, y);
             }
             ctx.stroke();
           } else {
             ctx.beginPath();
             for (let x = x0; x < x1; x += 32) {
               ctx.moveTo(x, -vy / sc);
-              ctx.lineTo(x, (-vy + bgCanvas.height) / sc);
+              ctx.lineTo(x, (-vy + CANVAS_H) / sc);
             }
             for (let y = Math.floor((-vy / sc) / 32) * 32; y < y1; y += 32) {
               ctx.moveTo(-vx / sc, y);
-              ctx.lineTo((-vx + bgCanvas.width) / sc, y);
+              ctx.lineTo((-vx + CANVAS_W) / sc, y);
             }
             ctx.stroke();
           }
@@ -167,14 +168,15 @@
         const sh = Math.max(240, Math.round(rect.height));
         CANVAS_W = sw;
         CANVAS_H = sh;
-        bgCanvas.width = sw;
-        bgCanvas.height = sh;
-        previewCanvas.width = sw;
-        previewCanvas.height = sh;
+        refreshBackingScale();
+        bgCanvas.width = backingSize(sw);
+        bgCanvas.height = backingSize(sh);
+        previewCanvas.width = backingSize(sw);
+        previewCanvas.height = backingSize(sh);
         if (note) {
           note.layers.forEach(l => {
             const c = document.getElementById(l.id);
-            if (c) { c.width = sw; c.height = sh; }
+            if (c) { c.width = backingSize(sw); c.height = backingSize(sh); }
           });
         }
         const lbl = document.getElementById('drawer-canvas-size-label');
@@ -183,12 +185,13 @@
       }
       CANVAS_W = w;
       CANVAS_H = h;
+      refreshBackingScale();
       paper.style.width = CANVAS_W + 'px';
       paper.style.height = CANVAS_H + 'px';
-      bgCanvas.width = CANVAS_W;
-      bgCanvas.height = CANVAS_H;
-      previewCanvas.width = CANVAS_W;
-      previewCanvas.height = CANVAS_H;
+      bgCanvas.width = backingSize(CANVAS_W);
+      bgCanvas.height = backingSize(CANVAS_H);
+      previewCanvas.width = backingSize(CANVAS_W);
+      previewCanvas.height = backingSize(CANVAS_H);
       const lbl = document.getElementById('drawer-canvas-size-label');
       if (lbl) lbl.textContent = `${CANVAS_W} × ${CANVAS_H}`;
     }
@@ -228,8 +231,8 @@
       note.layers.forEach(l => {
         const c = document.createElement('canvas');
         c.id = l.id;
-        c.width = CANVAS_W;
-        c.height = CANVAS_H;
+        c.width = backingSize(CANVAS_W);
+        c.height = backingSize(CANVAS_H);
         c.style.opacity = l.opacity;
         c.style.display = l.visible ? 'block' : 'none';
         layersContainer.appendChild(c);
@@ -238,7 +241,7 @@
         } else if (l.dataUrl) {
           const img = new Image();
           img.onload = () => {
-            c.getContext('2d').drawImage(img, 0, 0);
+            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
             updateMinimap();
           };
           img.src = l.dataUrl;
